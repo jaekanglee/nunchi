@@ -16,10 +16,22 @@ import { DB_PATH, NOTES_DIR, migrateLegacyData } from './paths.js';
 import { checkClaude, loadTokens, saveTokens, verifyTokens, type Tokens } from './setup.js';
 import { collectPersona } from './persona/collect.js';
 import { analyzePersona } from './persona/analyze.js';
-import { toParts } from './slack/mrkdwn.js';
+import { inline, toBlocks } from './slack/mrkdwn.js';
 import { WINDOW_MIN, parseWindowState, restoreBounds } from './windowState.js';
 import { buildDeepLink, buildPermalink } from './slack/permalink.js';
 import { SCOPES, buildManifest, createAppUrl, toYaml, type ManifestOptions } from './slack/manifest.js';
+
+// 요약 패널: 한 줄 요약·요점·내 할 일은 서식 조각으로도 넘긴다
+function summaryView(body: { headline: string; points: string[]; my_todos: string[] }, row: { basis_ts: string; created_at: number }) {
+  return {
+    ...body,
+    headline_parts: inline(body.headline),
+    point_parts: body.points.map(inline),
+    todo_parts: body.my_todos.map(inline),
+    basis_ts: row.basis_ts,
+    created_at: row.created_at,
+  };
+}
 
 // 코드 보고 다시 쓰기가 남긴 조사 노트 수 (설정 화면 안내용)
 function countNotes(): number {
@@ -86,9 +98,9 @@ async function boot() {
     const oldestShown = messages.find((m) => m.ts !== w.root_ts)?.ts ?? null;
     return {
       me: myUserId,
-      messages: messages.map((m) => ({ ...m, parts: toParts(m.text) })),
-      drafts: store.listDraftsByKey(key, oldestShown),
-      summary: summary && { ...JSON.parse(summary.body), basis_ts: summary.basis_ts, created_at: summary.created_at },
+      messages: messages.map((m) => ({ ...m, blocks: toBlocks(m.text) })),
+      drafts: store.listDraftsByKey(key, oldestShown).map((d) => ({ ...d, blocks: toBlocks(d.final_text ?? d.draft_text) })),
+      summary: summary && summaryView(JSON.parse(summary.body), summary),
     };
   });
   // 대화 목록 우클릭 메뉴. 항목은 여기에 추가한다
