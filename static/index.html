@@ -55,8 +55,11 @@
     .addlink .row { display: flex; gap: 6px; }
     #link { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 10px; outline: none; }
     #link:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
-    .section-label { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--faint); letter-spacing: .04em; text-transform: uppercase; padding: 14px 16px 6px; }
     .count { background: var(--panel-2); color: var(--sub); border-radius: 999px; padding: 0 7px; font-size: 11px; }
+    .tabs { display: flex; gap: 4px; padding: 10px 8px 6px; }
+    .tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--sub); border-radius: 8px; padding: 5px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .tabs button.on { border-color: var(--brand); background: var(--brand-soft); color: var(--text); }
+    .tabs .due { background: var(--brand); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10px; }
     #watches { overflow: auto; flex: 1; padding: 0 8px 12px; }
     #adSlot { flex: none; border-top: 1px solid var(--line); padding: 6px 8px 8px; position: relative; }
     #adSlot iframe { display: block; width: 100%; height: 64px; border: 0; border-radius: 8px; background: var(--panel-2); }
@@ -344,7 +347,7 @@
           <button id="addLink" class="btn primary">감시</button>
         </div>
       </div>
-      <div class="section-label">감시 중인 대화 <span class="count" id="watchCount">0</span></div>
+      <div class="tabs" id="watchTabs"></div>
       <div id="watches"></div>
       <div id="adSlot" hidden><span class="ad-label">광고</span></div>
     </aside>
@@ -842,7 +845,25 @@
 
     // 이름 고정: 우클릭 메뉴 → 행 안에서 바로 입력. Enter 저장(비우면 해제), Esc·바깥 클릭 취소
     let renaming = null;
-    const renderWatches = () => $('watches').replaceChildren(...state.watches.map(watchRow));
+    // 사이드바 탭: 1:1 DM(채널 ID D…)과 그룹 DM은 DM, 나머지는 채널. 이름이 아직 없는 대화는 채널에 둔다
+    const TABS = { channel: '채널', dm: 'DM' };
+    const tabOf = (w) => (w.channel.startsWith('D') || w.channel_name === '그룹 DM' ? 'dm' : 'channel');
+    let watchTab = 'channel';
+    try { if (localStorage.getItem('watchTab') === 'dm') watchTab = 'dm'; } catch {}
+    function setWatchTab(tab) {
+      watchTab = tab;
+      try { localStorage.setItem('watchTab', tab); } catch {}
+      renderWatches();
+    }
+    function renderWatches() {
+      $('watchTabs').replaceChildren(...Object.entries(TABS).map(([tab, label]) => {
+        const list = state.watches.filter((w) => tabOf(w) === tab);
+        const due = list.filter((w) => w.reply_state === 'unknown').length;
+        return el('button', { type: 'button', className: tab === watchTab ? 'on' : '', title: due ? `답할 차례 ${due}개` : '', onclick: () => setWatchTab(tab) },
+          `${label} ${list.length}`, due ? el('span', { className: 'due', textContent: due }) : '');
+      }));
+      $('watches').replaceChildren(...state.watches.filter((w) => tabOf(w) === watchTab).map(watchRow));
+    }
     function renameInput(w) {
       let done = false;
       const finish = async (save) => {
@@ -1021,6 +1042,8 @@
 
     function select(key) {
       selected = key;
+      const w = state.watches.find((x) => x.key === key);
+      if (w && tabOf(w) !== watchTab) watchTab = tabOf(w); // 다른 탭 대화를 열면 그 탭으로 (기억은 직접 고를 때만)
       renderWatches();
       if (state.openDrafts.length) $('inbox').replaceChildren(...state.openDrafts.map(inboxRow));
       renderDetailLlm();
@@ -1079,7 +1102,6 @@
       renderRiskZones();
       $('inboxCount').textContent = state.openDrafts.length;
       $('inboxSec').classList.toggle('collapsed', inboxCollapsed);
-      $('watchCount').textContent = state.watches.length;
       $('inbox').replaceChildren(...(state.openDrafts.length ? state.openDrafts.map(inboxRow) : [el('div', { className: 'card empty', style: 'padding:10px', textContent: '처리할 초안이 없습니다 🎉' })]));
       if (!renaming) renderWatches();
       tick();
