@@ -5,6 +5,7 @@ import type { SlackMessage } from '../persona/pairs.js';
 import { extractMentions } from './router.js';
 
 const DM_HISTORY = 20;
+const OLDER_PAGE = 50; // 화면에서 위로 스크롤할 때 한 번에 더 불러오는 개수
 const THREAD_KEEP = 60; // 긴 스레드는 기본으로 본문 + 최근 60개만 쓴다 (요약은 더 많이)
 const MESSAGE_MAX = 1500; // 메시지 하나가 프롬프트를 독차지하지 않게 하는 글자 상한
 const KEEP_TAIL = 5; // 판단에 가장 중요한 최근 메시지는 상한 없이 원문 그대로
@@ -67,24 +68,47 @@ export function createConversationReader(client: WebClient, myUserId: string, my
     return names.get(user)!;
   }
 
+  async function allReplies(channel: string, rootTs: string): Promise<SlackMessage[]> {
+    const all: SlackMessage[] = [];
+    let cursor: string | undefined;
+    do {
+      const r = await client.conversations.replies({ channel, ts: rootTs, limit: 200, cursor });
+      all.push(...((r.messages ?? []) as SlackMessage[]));
+      cursor = r.response_metadata?.next_cursor || undefined;
+    } while (cursor);
+    return all;
+  }
+
   async function read(channel: string, rootTs: string | null, keep = THREAD_KEEP): Promise<ThreadMessage[]> {
     let raw: SlackMessage[];
     if (rootTs) {
-      const all: SlackMessage[] = [];
-      let cursor: string | undefined;
-      do {
-        const r = await client.conversations.replies({ channel, ts: rootTs, limit: 200, cursor });
-        all.push(...((r.messages ?? []) as SlackMessage[]));
-        cursor = r.response_metadata?.next_cursor || undefined;
-      } while (cursor);
-      raw = trimThread(all, rootTs, keep);
+      raw = trimThread(await allReplies(channel, rootTs), rootTs, keep);
     } else {
       // DM은 기본 최근 20개, 요약처럼 깊게 읽을 때는 keep만큼 (API 한 번 최대 200)
       const limit = keep === THREAD_KEEP ? DM_HISTORY : Math.min(keep, 200);
       const r = await client.conversations.history({ channel, limit });
       raw = ((r.messages ?? []) as SlackMessage[]).reverse();
     }
+    return capMessages(await toThreadMessages(raw), { rootTs });
+  }
 
+  // 화면에서 위로 스크롤할 때: before보다 오래된 메시지 한 페이지(스레드 본문 제외)와 다음 페이지 기준(더 없으면 null)
+  async function readOlder(channel: string, rootTs: string | null, before: string, page = OLDER_PAGE) {
+    let raw: SlackMessage[];
+    let next: string | null;
+    if (rootTs) {
+      const older = trimThread(await allReplies(channel, rootTs), rootTs, Infinity).filter((m) => m.ts !== rootTs && Number(m.ts) < Number(before));
+      raw = older.slice(-page);
+      next = older.length > page ? raw[0].ts : null;
+    } else {
+      const r = await client.conversations.history({ channel, latest: before, inclusive: false, limit: page });
+      raw = ((r.messages ?? []) as SlackMessage[]).reverse();
+      next = r.has_more && raw[0] ? raw[0].ts : null;
+    }
+    return { messages: await toThreadMessages(raw), before: next };
+  }
+
+  async function toThreadMessages(raw: SlackMessage[]): Promise<ThreadMessage[]> {
     const out: ThreadMessage[] = [];
     for (const m of raw) {
       if (!m.user || m.subtype !== undefined) continue;
@@ -102,10 +126,11 @@ export function createConversationReader(client: WebClient, myUserId: string, my
       const edited = (m as { edited?: { ts?: string } }).edited?.ts;
       out.push({ ts: m.ts, user: m.user, name: await nameOf(m.user), text, mentions, ...(edited ? { edited } : {}) });
     }
-    return capMessages(out, { rootTs });
+    return out;
   }
 
-  return { read, nameOf };
+  return { read, readOlder, nameOf };
 }
 
-export type ConversationReader = ReturnType<typeof createConversationReader>;
+// 엔진은 read·nameOf만 쓴다
+export type ConversationReader = Pick<ReturnType<typeof createConversationReader>, 'read' | 'nameOf'>;

@@ -51,6 +51,7 @@ async function boot() {
   let teamUrl = '';
   let teamId = '';
   let engine: ReturnType<typeof createEngine> | undefined;
+  let reader: ReturnType<typeof createConversationReader> | undefined;
   const ready = () => {
     if (!engine) throw new Error('Slack 연결 중입니다');
     return engine;
@@ -101,6 +102,19 @@ async function boot() {
       messages: messages.map((m) => ({ ...m, blocks: toBlocks(m.text) })),
       drafts: store.listDraftsByKey(key, oldestShown).map((d) => ({ ...d, blocks: toBlocks(d.final_text ?? d.draft_text) })),
       summary: summary && summaryView(JSON.parse(summary.body), summary),
+    };
+  });
+  // 위로 스크롤: before보다 오래된 메시지 한 페이지와 그 범위의 초안 기록
+  ipcMain.handle('conversation:older', async (_ev, key: string, before: string) => {
+    const w = store.getWatch(key);
+    if (!w) throw new Error('감시 중인 대화가 아닙니다');
+    ready();
+    const page = await reader!.readOlder(w.channel, w.root_ts, before);
+    const oldest = page.messages[0]?.ts ?? before;
+    return {
+      messages: page.messages.map((m) => ({ ...m, blocks: toBlocks(m.text) })),
+      drafts: store.listDraftsByKey(key, oldest).map((d) => ({ ...d, blocks: toBlocks(d.final_text ?? d.draft_text) })),
+      before: page.before,
     };
   });
   // 대화 목록 우클릭 메뉴. 항목은 여기에 추가한다
@@ -317,11 +331,12 @@ async function boot() {
     myUserId = gateway.myUserId;
     teamUrl = gateway.teamUrl;
     teamId = gateway.teamId;
+    reader = createConversationReader(gateway.app.client, myUserId, () => parseGroups(store.getSetting('mentionGroups', 'none')));
     engine = createEngine({
       client: gateway.app.client,
       myUserId,
       store,
-      readConversation: createConversationReader(gateway.app.client, myUserId, () => parseGroups(store.getSetting('mentionGroups', 'none'))),
+      readConversation: reader,
       persona,
       notify: (title, body) => new Notification({ title, body }).show(),
       onChange,

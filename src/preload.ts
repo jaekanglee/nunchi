@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('nunchi', {
   setWatchMode: (key: string, mode: string) => ipcRenderer.invoke('watch:setMode', key, mode),
   setWatchLlm: (key: string, model: string | null, effort: string | null) => ipcRenderer.invoke('watch:setLlm', key, model, effort),
   getConversation: (key: string) => ipcRenderer.invoke('conversation:get', key),
+  getOlder: (key: string, before: string) => ipcRenderer.invoke('conversation:older', key, before),
   summarize: (key: string) => ipcRenderer.invoke('summary:run', key),
   summarizeStale: () => ipcRenderer.invoke('summary:runStale'),
   clockIn: () => ipcRenderer.invoke('work:clockIn'),

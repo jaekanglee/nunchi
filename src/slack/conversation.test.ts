@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capMessages, conversationTitle, participantNames, readableGroupMentions, trimThread } from './conversation.js';
+import type { WebClient } from '@slack/web-api';
+import { capMessages, conversationTitle, createConversationReader, participantNames, readableGroupMentions, trimThread } from './conversation.js';
 
 test('페이지 합친 결과를 ts순 정렬·중복 제거하고 루트 + 최근 N개만 남긴다', () => {
   const page1 = [{ ts: '1' }, { ts: '2' }, { ts: '9' }];
@@ -52,4 +53,45 @@ test('capMessages: 상한 넘는 중간 메시지만 자르고, 루트와 마지
 test('capMessages: DM은 루트 없이 마지막 N개만 원문', () => {
   const msgs = [{ ts: '1', text: 'y'.repeat(12) }, { ts: '2', text: 'y'.repeat(12) }];
   assert.deepEqual(capMessages(msgs, { max: 10, keepTail: 1 }).map((m) => m.text), ['y'.repeat(10) + ' …(2자 생략)', 'y'.repeat(12)]);
+});
+
+// conversations.history/replies만 흉내 내는 가짜 클라이언트. 받은 인자를 calls에 남긴다
+function fakeClient(api: { history?: (a: Record<string, unknown>) => object; replies?: (a: Record<string, unknown>) => object }) {
+  const calls: Record<string, unknown>[] = [];
+  const client = {
+    conversations: {
+      history: async (a: Record<string, unknown>) => (calls.push(a), api.history!(a)),
+      replies: async (a: Record<string, unknown>) => (calls.push(a), api.replies!(a)),
+    },
+    users: { info: async ({ user }: { user: string }) => ({ user: { real_name: `이름${user}` } }) },
+  } as unknown as WebClient;
+  return { client, calls };
+}
+const msg = (ts: string, extra: object = {}) => ({ ts, user: 'UA', text: `m${ts}`, ...extra });
+
+test('readOlder: DM은 기준 시점 이전 한 페이지를 시간순으로, 더 있으면 다음 기준을 준다', async () => {
+  const { client, calls } = fakeClient({ history: () => ({ messages: [msg('9'), msg('8', { subtype: 'channel_join' }), msg('7')], has_more: true }) });
+  const r = await createConversationReader(client, 'UME').readOlder('D1', null, '10', 3);
+  assert.deepEqual(calls[0], { channel: 'D1', latest: '10', inclusive: false, limit: 3 });
+  assert.deepEqual(r.messages.map((m) => m.ts), ['7', '9']); // 시스템 메시지는 빼고
+  assert.equal(r.before, '7'); // 다음 페이지는 받아온 것 중 가장 오래된 것 이전
+});
+
+test('readOlder: DM에 더 없으면 before는 null', async () => {
+  const { client } = fakeClient({ history: () => ({ messages: [msg('2')], has_more: false }) });
+  const r = await createConversationReader(client, 'UME').readOlder('D1', null, '3', 3);
+  assert.deepEqual(r.messages.map((m) => m.ts), ['2']);
+  assert.equal(r.before, null);
+});
+
+test('readOlder: 스레드는 본문을 빼고 기준 이전 최근 N개, 남은 게 있으면 다음 기준', async () => {
+  const all = ['1', '2', '3', '4', '5', '6'].map((ts) => msg(ts));
+  const { client } = fakeClient({ replies: () => ({ messages: all }) });
+  const reader = createConversationReader(client, 'UME');
+  const r = await reader.readOlder('C1', '1', '5', 2);
+  assert.deepEqual(r.messages.map((m) => m.ts), ['3', '4']);
+  assert.equal(r.before, '3');
+  const last = await reader.readOlder('C1', '1', '3', 2);
+  assert.deepEqual(last.messages.map((m) => m.ts), ['2']);
+  assert.equal(last.before, null);
 });
