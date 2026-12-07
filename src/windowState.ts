@@ -21,9 +21,15 @@ export function parseWindowState(raw: string | null): WindowState | null {
 const visibleOn = (r: Rect, area: Rect) =>
   r.x + 100 <= area.x + area.width && r.x + r.width - 100 >= area.x && r.y >= area.y && r.y + 40 <= area.y + area.height;
 
-export function restoreBounds(saved: WindowState | null, workAreas: Rect[]): Partial<Rect> {
-  if (!saved) return DEFAULT;
-  const size = { width: Math.max(saved.width, MIN.width), height: Math.max(saved.height, MIN.height) };
+// def·min을 주지 않으면 메인 창 크기. 떠 있는 창은 자기 크기를 넘긴다
+export function restoreBounds(
+  saved: Rect | null,
+  workAreas: Rect[],
+  def: { width: number; height: number } = DEFAULT,
+  min: { width: number; height: number } = MIN,
+): Partial<Rect> {
+  if (!saved) return def;
+  const size = { width: Math.max(saved.width, min.width), height: Math.max(saved.height, min.height) };
   return workAreas.some((a) => visibleOn(saved, a)) ? { ...size, x: saved.x, y: saved.y } : size;
 }
 
