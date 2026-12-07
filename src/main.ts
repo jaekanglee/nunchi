@@ -43,6 +43,9 @@ function countNotes(): number {
   }
 }
 
+// second-instance가 떠 있는 창이 아니라 메인 창을 앞으로 가져오도록
+let mainWin: BrowserWindow | undefined;
+
 async function boot() {
   migrateLegacyData(); // 이름이 slmmury이던 때의 데이터 폴더를 옮긴다. DB를 열기 전에
   const store = openStore(DB_PATH);
@@ -279,6 +282,7 @@ async function boot() {
   win.on('close', saveWindow);
   // 떠 있는 창이 남아 있어도 메인 창을 닫으면 앱을 끝낸다
   win.on('closed', () => app.quit());
+  mainWin = win;
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -296,6 +300,7 @@ async function boot() {
   })();
   let lastBadge = -1;
   const updateBadge = () => {
+    if (win.isDestroyed()) return; // 종료 중
     const count = badgeCount(store.listWatches());
     if (count === lastBadge) return;
     lastBadge = count;
@@ -308,6 +313,8 @@ async function boot() {
   const saveFloatList = () => store.setSetting('floatWindows', JSON.stringify(floatList));
   let quitting = false;
   app.on('before-quit', () => { quitting = true; });
+  // Windows 종료·로그오프는 before-quit 없이 창을 닫는다
+  win.on('session-end', () => { quitting = true; });
 
   function openFloat(key: string, saved: FloatWindow | null = null) {
     const open = floats.get(key);
@@ -333,8 +340,8 @@ async function boot() {
     let timer: NodeJS.Timeout | undefined;
     const save = () => {
       clearTimeout(timer);
-      if (fw.isDestroyed() || fw.isMinimized()) return;
-      floatList = upsertFloatWindow(floatList, { key, ...fw.getBounds() });
+      if (fw.isDestroyed() || fw.isMinimized() || fw.isFullScreen()) return;
+      floatList = upsertFloatWindow(floatList, { key, ...fw.getNormalBounds() });
       saveFloatList();
     };
     const saveLater = () => {
@@ -343,6 +350,8 @@ async function boot() {
     };
     fw.on('resize', saveLater);
     fw.on('move', saveLater);
+    fw.on('close', save); // 닫기 직전 0.5초 안에 옮긴 위치도 남긴다
+    fw.on('session-end', () => { quitting = true; });
     fw.on('closed', () => {
       clearTimeout(timer);
       floats.delete(key);
@@ -360,6 +369,7 @@ async function boot() {
   }
 
   const onChange = () => {
+    if (win.isDestroyed()) return; // 종료 중
     win.webContents.send('state:changed');
     // 보관·삭제·만료로 목록에서 빠진 대화의 떠 있는 창은 닫는다
     const live = new Set(store.listWatches().map((w) => w.key));
@@ -431,7 +441,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = mainWin && !mainWin.isDestroyed() ? mainWin : undefined;
     if (win?.isMinimized()) win.restore();
     win?.focus();
   });
