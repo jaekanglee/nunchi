@@ -283,6 +283,13 @@ async function boot() {
   // 떠 있는 창이 남아 있어도 메인 창을 닫으면 앱을 끝낸다
   win.on('closed', () => app.quit());
   mainWin = win;
+  // Dock 아이콘을 누르면 메인 창을 꺼낸다. 떠 있는 창이 보이면 macOS가 최소화된 메인 창을 펼쳐 주지 않는다
+  app.on('activate', () => {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
