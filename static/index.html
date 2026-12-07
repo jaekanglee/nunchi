@@ -133,6 +133,11 @@
       .detail-body .divider { display: none; }
       .side { order: -1; max-height: 30vh; }
     }
+    /* 떠 있는 창: 대화 카드만 창을 채운다. 제목은 OS 제목줄에 */
+    body.float .topbar, body.float .sidebar, body.float #sideDivider, body.float #inboxSec, body.float .detail-head { display: none; }
+    body.float .main { grid-template-columns: minmax(0, 1fr); }
+    body.float .content { padding: 8px; }
+    body.float .detail-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
     h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
     .empty { padding: 18px; text-align: center; color: var(--faint); }
@@ -645,6 +650,9 @@
   <script>
     const api = window.nunchi;
     document.body.classList.add(api.platform);
+    // 떠 있는 창: 주소의 ?float=<key> 대화 하나만 보여 준다
+    const FLOAT = new URLSearchParams(location.search).get('float');
+    if (FLOAT) document.body.classList.add('float');
     const $ = (id) => document.getElementById(id);
     const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
     // 메시지 조각 → 글자 또는 링크. 클릭은 브라우저로, 우클릭은 열기·복사 메뉴. 서식은 code·b·i·s로 감싼다
@@ -763,7 +771,7 @@
     const isBusy = (kind, key) => state.timers?.[kind]?.includes(key);
 
     let state = { openDrafts: [], watches: [] };
-    let selected = null;
+    let selected = FLOAT;
 
     const nameOf = (w) => w.pinned_name ?? w.topic ?? w.title ?? w.key;
     const titleOf = (key) => { const w = state.watches.find((x) => x.key === key); return w ? nameOf(w) : key; };
@@ -921,6 +929,7 @@
       if (!selected) return;
       const key = selected;
       $('detailTitle').textContent = titleOf(key);
+      if (FLOAT) document.title = titleOf(key);
       const sig = convSig(key);
       let conv = !refetch && convCache.key === key && convCache.sig === sig ? convCache.conv : null;
       if (!conv) {
@@ -964,9 +973,11 @@
       $('detail').dataset.key = selected;
       const divider = el('div', { className: 'divider', title: '드래그해서 폭 조절 · 더블클릭하면 기본값' });
       const box = composer(selected);
-      $('detail').replaceChildren(el('div', { className: 'detail-body' }, el('div', { className: 'card tl-card' }, tl, box), divider, side));
+      const card = el('div', { className: 'card tl-card' }, tl, box);
+      // 떠 있는 창은 요약 패널 없이 대화 카드만
+      $('detail').replaceChildren(FLOAT ? el('div', { className: 'detail-body' }, card) : el('div', { className: 'detail-body' }, card, divider, side));
       if (sameConv && hadFocus) { const ta = box.querySelector('textarea'); ta.focus(); ta.setSelectionRange(...hadFocus); }
-      makeResizer(divider, '--sum-w', 340, 260, (x) => divider.parentElement.getBoundingClientRect().right - x - 6, () => divider.parentElement.clientWidth - 320);
+      if (!FLOAT) makeResizer(divider, '--sum-w', 340, 260, (x) => divider.parentElement.getBoundingClientRect().right - x - 6, () => divider.parentElement.clientWidth - 320);
       tl.scrollTop = keepFromBottom !== null ? tl.scrollHeight - keepFromBottom : sameConv && !atBottom ? prevTl.scrollTop : tl.scrollHeight;
       keepFromBottom = null;
       if (sameConv && prevSide) side.scrollTop = prevSide.scrollTop;
@@ -1203,6 +1214,7 @@
     const TIMING = ['urgentDelaySec', 'batchDelaySec', 'autoSendMinSec', 'autoSendMaxSec', 'autoMaxRisk', 'autoMinConfidence', 'escalateRisk'];
     // 광고는 sandbox iframe: 스크립트는 돌지만 앱 화면(window.nunchi)에는 닿지 못하고, 앱 창을 이동시킬 수 없다
     function renderAd(url) {
+      if (FLOAT) return;
       const slot = $('adSlot');
       const cur = slot.querySelector('iframe');
       if (url === 'none') { cur?.remove(); slot.hidden = true; return; }
@@ -1527,7 +1539,7 @@
       finally { loadSetup(); }
     };
     // 처음 켰을 때 준비가 안 됐으면 설정 화면부터
-    loadSetup().then((s) => { if (!s.running && !(s.tokens && s.persona)) $('setup').hidden = false; });
+    if (!FLOAT) loadSetup().then((s) => { if (!s.running && !(s.tokens && s.persona)) $('setup').hidden = false; });
     api.onToast((text) => toast(text));
     api.onChange(refresh);
     refresh();
