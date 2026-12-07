@@ -18,6 +18,7 @@ import { collectPersona } from './persona/collect.js';
 import { analyzePersona } from './persona/analyze.js';
 import { inline, toBlocks } from './slack/mrkdwn.js';
 import { WINDOW_MIN, parseWindowState, restoreBounds } from './windowState.js';
+import { FLOAT_DEFAULT, FLOAT_MIN, parseFloatWindows, pruneFloatWindows, removeFloatWindow, upsertFloatWindow, type FloatWindow } from './floatWindows.js';
 import { buildDeepLink, buildPermalink } from './slack/permalink.js';
 import { SCOPES, buildManifest, createAppUrl, toYaml, type ManifestOptions } from './slack/manifest.js';
 
@@ -123,6 +124,8 @@ async function boot() {
     if (!w) return;
     const openApp = () => void shell.openExternal(buildDeepLink(teamId, w.channel, w.root_ts));
     Menu.buildFromTemplate([
+      { label: '떠 있는 창으로 열기', click: () => openFloat(key) },
+      { type: 'separator' as const },
       { label: '이름 고정·수정', click: () => win.webContents.send('watch:rename', key) },
       ...(w.pinned_name ? [{ label: '이름 고정 해제', click: () => { store.setWatchPinnedName(key, null); onChange(); } }] : []),
       { type: 'separator' as const },
@@ -274,6 +277,8 @@ async function boot() {
   win.on('maximize', saveLater);
   win.on('unmaximize', saveLater);
   win.on('close', saveWindow);
+  // 떠 있는 창이 남아 있어도 메인 창을 닫으면 앱을 끝낸다
+  win.on('closed', () => app.quit());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -297,11 +302,79 @@ async function boot() {
     if (process.platform === 'win32') win.setOverlayIcon(count ? redDot : null, count ? `처리 필요 ${count}건` : '');
     else app.setBadgeCount(count);
   };
+  // 떠 있는 채팅 창: 대화 key마다 하나. 앱이 끝나서 닫히는 창은 되살릴 목록에 남긴다
+  const floats = new Map<string, BrowserWindow>();
+  let floatList = parseFloatWindows(store.getSetting('floatWindows', ''));
+  const saveFloatList = () => store.setSetting('floatWindows', JSON.stringify(floatList));
+  let quitting = false;
+  app.on('before-quit', () => { quitting = true; });
+
+  function openFloat(key: string, saved: FloatWindow | null = null) {
+    const open = floats.get(key);
+    if (open) {
+      if (open.isMinimized()) open.restore();
+      open.focus();
+      return;
+    }
+    const fw = new BrowserWindow({
+      ...restoreBounds(saved, screen.getAllDisplays().map((d) => d.workArea), FLOAT_DEFAULT, FLOAT_MIN),
+      minWidth: FLOAT_MIN.width,
+      minHeight: FLOAT_MIN.height,
+      icon,
+      // 제목줄은 OS 기본. 제목은 화면이 document.title로 대화 이름을 넣는다
+      ...(isMac ? {} : { autoHideMenuBar: true }),
+      backgroundColor: '#f6f5fb',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+      },
+    });
+    floats.set(key, fw);
+    let timer: NodeJS.Timeout | undefined;
+    const save = () => {
+      clearTimeout(timer);
+      if (fw.isDestroyed() || fw.isMinimized()) return;
+      floatList = upsertFloatWindow(floatList, { key, ...fw.getBounds() });
+      saveFloatList();
+    };
+    const saveLater = () => {
+      clearTimeout(timer);
+      timer = setTimeout(save, 500);
+    };
+    fw.on('resize', saveLater);
+    fw.on('move', saveLater);
+    fw.on('closed', () => {
+      clearTimeout(timer);
+      floats.delete(key);
+      if (quitting) return;
+      floatList = removeFloatWindow(floatList, key);
+      saveFloatList();
+    });
+    fw.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    fw.webContents.on('will-navigate', (e) => e.preventDefault());
+    void fw.loadFile(path.join(__dirname, '..', 'static', 'index.html'), { query: { float: key } });
+    save(); // 한 번도 옮기지 않고 앱을 꺼도 되살리도록
+  }
+
   const onChange = () => {
     win.webContents.send('state:changed');
+    // 보관·삭제·만료로 목록에서 빠진 대화의 떠 있는 창은 닫는다
+    const live = new Set(store.listWatches().map((w) => w.key));
+    for (const [key, fw] of floats) {
+      if (live.has(key)) fw.webContents.send('state:changed');
+      else fw.close();
+    }
     updateBadge();
   };
   updateBadge();
+
+  // 지난번에 떠 있던 창을 되살린다. 그사이 목록에서 빠진 대화는 건너뛴다
+  floatList = pruneFloatWindows(floatList, new Set(store.listWatches().map((w) => w.key)));
+  saveFloatList();
+  for (const f of floatList) openFloat(f.key, f);
 
   // 자동 퇴근: 지난번 확인 뒤 퇴근 시각이 지났고 근무 중이면 퇴근 처리한다. 출근은 직접 누른다
   let lastClockCheck = new Date();
