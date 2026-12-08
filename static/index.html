@@ -993,6 +993,9 @@
       const hadFocus = prevBox && document.activeElement === prevBox ? [prevBox.selectionStart, prevBox.selectionEnd] : null;
       const sameConv = $('detail').dataset.key === selected;
       const atBottom = !prevTl || prevTl.scrollHeight - prevTl.scrollTop - prevTl.clientHeight < 40;
+      // 화면에서 떼어 낸 요소의 scrollTop은 0이라서 바꾸기 전에 읽어 둔다
+      const prevTop = prevTl?.scrollTop ?? 0;
+      const prevSideTop = prevSide?.scrollTop ?? 0;
       const more = before === null ? (older.before === null ? el('div', { className: 'hint older', textContent: '대화의 처음입니다' }) : '')
         : el('button', { className: 'btn older', textContent: older.loading ? '불러오는 중…' : '이전 대화 더 보기', disabled: older.loading, onclick: () => loadOlder(key, before) });
       const tl = el('div', { className: 'timeline' }, more, ...items.map((i) => i.node));
@@ -1008,9 +1011,9 @@
       $('detail').replaceChildren(FLOAT ? el('div', { className: 'detail-body' }, card) : el('div', { className: 'detail-body' }, card, divider, side));
       if (sameConv && hadFocus) { const ta = box.querySelector('textarea'); ta.focus(); ta.setSelectionRange(...hadFocus); }
       if (!FLOAT) makeResizer(divider, '--sum-w', 340, 260, (x) => divider.parentElement.getBoundingClientRect().right - x - 6, () => divider.parentElement.clientWidth - 320);
-      tl.scrollTop = keepFromBottom !== null ? tl.scrollHeight - keepFromBottom : sameConv && !atBottom ? prevTl.scrollTop : tl.scrollHeight;
+      tl.scrollTop = keepFromBottom !== null ? tl.scrollHeight - keepFromBottom : sameConv && !atBottom ? prevTop : tl.scrollHeight;
       keepFromBottom = null;
-      if (sameConv && prevSide) side.scrollTop = prevSide.scrollTop;
+      if (sameConv && prevSide) side.scrollTop = prevSideTop;
     }
 
     // 위로 스크롤하거나 버튼을 누르면 before 이전 한 페이지를 Slack에서 더 불러와 위에 붙인다
@@ -1090,9 +1093,9 @@
     function renderAttachments(key) {
       const box = $('detail').dataset.key === key && document.querySelector('#detail .attachments');
       if (!box) return;
-      box.replaceChildren(...(attached[key] ?? []).map((a) => el('span', { className: 'attach', title: a.path ?? a.name },
+      keepBottom(() => box.replaceChildren(...(attached[key] ?? []).map((a) => el('span', { className: 'attach', title: a.path ?? a.name },
         a.preview ? el('img', { src: a.preview }) : '📄', el('span', { className: 'n', textContent: a.name }), el('span', { className: 'hint', textContent: sizeText(a.size) }),
-        el('button', { className: 'x', textContent: '✕', title: '빼기', onclick: () => dropAttachments(key, [a]) }))));
+        el('button', { className: 'x', textContent: '✕', title: '빼기', onclick: () => dropAttachments(key, [a]) })))));
     }
     // 대화 카드 어디에 놓아도 첨부된다
     function acceptDrops(card, key) {
@@ -1106,9 +1109,16 @@
         addAttachments(key, [...e.dataTransfer.files].map(fileItem));
       };
     }
+    // 입력칸이 여러 줄로 늘거나 첨부 줄이 생기면 대화 영역이 줄어든다. 맨 아래를 보고 있었으면 맨 아래를 유지한다
+    function keepBottom(fn) {
+      const tl = document.querySelector('#detail .timeline');
+      const stick = tl && tl.scrollHeight - tl.scrollTop - tl.clientHeight < 40;
+      fn();
+      if (stick) tl.scrollTop = tl.scrollHeight;
+    }
     function composer(key) {
       const ta = el('textarea', { rows: 1, value: typing[key] ?? '', placeholder: '직접 답장 쓰기 (Enter 보내기 · Shift+Enter 줄바꿈 · 이미지 붙여넣기·파일 끌어다 놓기)' });
-      const grow = () => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; };
+      const grow = () => keepBottom(() => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; });
       const send = el('button', { className: 'btn primary', textContent: '보내기' });
       send.onclick = () => {
         const text = ta.value.trim();
