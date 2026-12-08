@@ -321,13 +321,6 @@ async function boot() {
   // 떠 있는 창이 남아 있어도 메인 창을 닫으면 앱을 끝낸다
   win.on('closed', () => app.quit());
   mainWin = win;
-  // Dock 아이콘을 누르면 메인 창을 꺼낸다. 떠 있는 창이 보이면 macOS가 최소화된 메인 창을 펼쳐 주지 않는다
-  app.on('activate', () => {
-    if (win.isDestroyed()) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -365,7 +358,7 @@ async function boot() {
   };
   const updateTrayMenu = () => {
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Nunchi 열기', click: showMain },
+      { label: '메인 창 가져오기', click: showMain },
       { type: 'separator' },
       {
         label: '알림 소리',
@@ -447,6 +440,18 @@ async function boot() {
     void fw.loadFile(path.join(__dirname, '..', 'static', 'index.html'), { query: { float: key } });
     save(); // 한 번도 옮기지 않고 앱을 꺼도 되살리도록
   }
+
+  // Dock 아이콘을 누르면 이전 상태를 유지한다: 메인 창을 숨겨 둔 채 떠 있는 창만 있으면 떠 있는 창만 앞으로 나온다.
+  // 보이는 창이 하나도 없을 때만 메인 창을 꺼낸다. 메인 창은 Dock·메뉴 막대 메뉴의 '메인 창 가져오기'로 부른다
+  app.on('activate', () => {
+    if (win.isDestroyed()) return;
+    const shown = [...floats.values()].filter((fw) => !fw.isDestroyed() && fw.isVisible() && !fw.isMinimized());
+    if (win.isVisible() && !win.isMinimized()) return; // 메인 창이 보이면 macOS가 알아서 창들을 앞으로 올린다
+    if (shown.length === 0) return showMain();
+    for (const fw of shown) fw.moveTop();
+    shown[shown.length - 1].focus();
+  });
+  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([{ label: '메인 창 가져오기', click: showMain }]));
 
   const onChange = () => {
     if (win.isDestroyed()) return; // 종료 중
