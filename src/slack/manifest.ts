@@ -5,9 +5,11 @@ export type ManifestOptions = {
   privateChannels: boolean; // 비공개 채널 감시
   groupDms: boolean; // 그룹 DM 감시
   personaLearning: boolean; // 말투 학습(검색)
+  files: boolean; // 직접 답장에 파일·이미지 첨부
+  reactions: boolean; // 메시지에 리액션 달기
 };
 
-export const DEFAULT_OPTIONS: ManifestOptions = { appName: 'Nunchi', privateChannels: true, groupDms: true, personaLearning: true };
+export const DEFAULT_OPTIONS: ManifestOptions = { appName: 'Nunchi', privateChannels: true, groupDms: true, personaLearning: true, files: true, reactions: true };
 
 type ScopeInfo = {
   scope: string;
@@ -25,6 +27,8 @@ export const SCOPES: ScopeInfo[] = [
   { scope: 'groups:history', event: 'message.groups', option: 'privateChannels', why: '내가 속한 비공개 채널을 읽습니다', without: '비공개 채널 멘션을 놓칩니다' },
   { scope: 'mpim:history', event: 'message.mpim', option: 'groupDms', why: '여러 명이 있는 그룹 DM을 읽습니다', without: '그룹 DM에 반응하지 못합니다' },
   { scope: 'search:read', option: 'personaLearning', why: '말투 학습 때 공개 채널에서 내가 쓴 메시지를 찾습니다', without: '말투 학습을 할 수 없습니다' },
+  { scope: 'files:write', option: 'files', why: '직접 답장에 이미지·파일을 첨부해 올립니다', without: '파일을 첨부할 수 없습니다' },
+  { scope: 'reactions:write', option: 'reactions', why: '메시지에 리액션을 달고 뗍니다', without: '리액션을 달 수 없습니다' },
 ];
 
 const included = (s: ScopeInfo, o: ManifestOptions) => !s.option || o[s.option];

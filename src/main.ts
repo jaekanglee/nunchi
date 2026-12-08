@@ -21,6 +21,30 @@ import { WINDOW_MIN, parseWindowState, restoreBounds } from './windowState.js';
 import { FLOAT_DEFAULT, FLOAT_MIN, parseFloatWindows, pruneFloatWindows, removeFloatWindow, upsertFloatWindow, type FloatWindow } from './floatWindows.js';
 import { buildDeepLink, buildPermalink } from './slack/permalink.js';
 import { SCOPES, buildManifest, createAppUrl, toYaml, type ManifestOptions } from './slack/manifest.js';
+import { parseFilenamesPlist, parseUriList } from './clipboardFiles.js';
+
+// 직접 답장에 붙인 파일. 붙여넣은 이미지는 내용(data), 끌어다 놓거나 복사한 파일은 경로(path)로 온다
+type Attachment = { name: string; path?: string; data?: Uint8Array };
+const MAX_FILE = 1024 ** 3; // Slack 파일 한도 1GB
+
+async function loadAttachment(a: Attachment): Promise<{ filename: string; data: Uint8Array }> {
+  if (a.data) return { filename: a.name, data: a.data };
+  if (!a.path) throw new Error(`${a.name}: 파일 경로가 없습니다`);
+  const st = await fs.promises.stat(a.path);
+  if (!st.isFile()) throw new Error(`${a.name}: 폴더는 보낼 수 없습니다`);
+  if (st.size > MAX_FILE) throw new Error(`${a.name}: Slack 파일 한도(1GB)를 넘습니다`);
+  return { filename: path.basename(a.path).normalize('NFC'), data: await fs.promises.readFile(a.path) };
+}
+
+// Finder·탐색기에서 복사한 파일 경로. 붙여넣기 이벤트에는 첫 파일 하나만 와서 OS 클립보드 형식을 직접 읽는다
+async function clipboardFilePaths(): Promise<string[]> {
+  const [item] = await clipboard.read();
+  if (!item) return [];
+  const text = async (type: string) => (item.types.includes(type) ? (item.getType(type) as Promise<Blob>).then((b) => b.text()) : '');
+  // macOS는 text/uri-list에 첫 파일만 담겨서 여러 파일이 다 있는 NSFilenamesPboardType을 먼저 본다
+  const list = parseFilenamesPlist(await text('electron application/osclipboard;format="NSFilenamesPboardType"'));
+  return list.length ? list : parseUriList(await text('text/uri-list'));
+}
 
 // 요약 패널: 한 줄 요약·요점·내 할 일은 서식 조각으로도 넘긴다
 function summaryView(body: { headline: string; points: string[]; my_todos: string[] }, row: { basis_ts: string; created_at: number }) {
@@ -54,6 +78,7 @@ async function boot() {
   let myUserId = '';
   let teamUrl = '';
   let teamId = '';
+  let scopes: string[] = [];
   let engine: ReturnType<typeof createEngine> | undefined;
   let reader: ReturnType<typeof createConversationReader> | undefined;
   const ready = () => {
@@ -62,6 +87,8 @@ async function boot() {
   };
   ipcMain.handle('state:get', () => ({
     me: myUserId,
+    scopes, // 토큰에 붙은 권한. 파일 첨부·리액션 버튼을 켤지 정한다
+    emojiPanel: app.isEmojiPanelSupported(),
     settings: Object.fromEntries(Object.entries(SETTINGS).map(([k, def]) => [k, store.getSetting(k, def.fallback)])),
     models: MODELS,
     efforts: EFFORTS,
@@ -194,7 +221,17 @@ async function boot() {
   ipcMain.handle('work:clockIn', () => ready().clockIn());
   ipcMain.handle('link:add', (_ev, url: string) => ready().addLink(url));
   ipcMain.handle('draft:send', (_ev, id: number, text: string) => ready().send(id, text));
-  ipcMain.handle('message:reply', (_ev, key: string, text: string) => ready().reply(key, text));
+  ipcMain.handle('message:reply', async (_ev, key: string, text: string, files: Attachment[] = []) => {
+    const e = ready();
+    return e.reply(key, text, await Promise.all(files.map(loadAttachment)));
+  });
+  ipcMain.handle('message:react', (_ev, key: string, ts: string, name: string, on: boolean) => ready().react(key, ts, name, on));
+  // macOS 파일 이름은 자모가 풀린 NFD로 오기도 해서 Slack에 보일 이름은 NFC로 맞춘다
+  ipcMain.handle('clipboard:files', async () => {
+    const paths = await clipboardFilePaths().catch(() => []);
+    return paths.filter((p) => fs.existsSync(p)).map((p) => ({ name: path.basename(p).normalize('NFC'), path: p, size: fs.statSync(p).size }));
+  });
+  ipcMain.handle('emoji:panel', () => app.showEmojiPanel());
   ipcMain.handle('draft:ignore', (_ev, id: number) => ready().ignore(id));
 
   // 첫 실행 설정
@@ -459,6 +496,7 @@ async function boot() {
     myUserId = gateway.myUserId;
     teamUrl = gateway.teamUrl;
     teamId = gateway.teamId;
+    scopes = gateway.scopes;
     reader = createConversationReader(gateway.app.client, myUserId, () => parseGroups(store.getSetting('mentionGroups', 'none')));
     engine = createEngine({
       client: gateway.app.client,

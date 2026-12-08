@@ -604,3 +604,69 @@ test('새 메시지 알림: 남이 보낸 감시 대화 메시지마다 알리�
   await engine.handleEvent(dm('1700000003.000000'));
   assert.equal(notified.length, 1);
 });
+
+// 직접 답장·리액션이 Slack에 보내는 호출만 흉내 낸다
+function sendSetup(thread: ThreadMessage[]) {
+  const store = openStore(':memory:');
+  const calls: [string, Record<string, unknown>][] = [];
+  const rec = (name: string, res: object = {}) => async (a: Record<string, unknown>) => (calls.push([name, a]), res);
+  const client = {
+    chat: { postMessage: rec('postMessage', { ts: '1700000009.000000' }) },
+    filesUploadV2: rec('filesUploadV2'),
+    reactions: {
+      add: async (a: Record<string, unknown>) => {
+        if (a.name === 'dup') throw Object.assign(new Error('An API error occurred: already_reacted'), { data: { error: 'already_reacted' } });
+        if (a.name === 'bad') throw Object.assign(new Error('An API error occurred: invalid_name'), { data: { error: 'invalid_name' } });
+        calls.push(['reactions.add', a]);
+      },
+      remove: rec('reactions.remove'),
+    },
+  } as unknown as WebClient;
+  const engine = createEngine({
+    client,
+    myUserId: 'UME',
+    store,
+    readConversation: { read: async () => thread, nameOf: async (u: string) => u },
+    persona: { styleGuide: 'S', relationships: [], pairs: [] },
+    notify: () => {},
+    onChange: () => {},
+  });
+  store.addWatch(KEY, 'C1', '1700000000.000100', 'link');
+  return { store, engine, calls };
+}
+
+test('직접 답장에 파일을 붙이면 글과 함께 스레드에 올리고, 목록의 마지막 메시지는 Slack에서 다시 읽어 맞춘다', async () => {
+  const sent = { ts: '1700000005.000000', user: 'UME', name: '나', text: '로그입니다\n[첨부 파일: a.png]' };
+  const { store, engine, calls } = sendSetup([{ ts: '1700000000.000100', user: 'UA', name: '서연', text: '로그 있어요?' }, sent]);
+  await engine.reply(KEY, '로그입니다', [{ filename: 'a.png', data: new Uint8Array([1, 2]) }]);
+  assert.equal(calls.length, 1);
+  const [name, args] = calls[0];
+  assert.equal(name, 'filesUploadV2');
+  assert.equal(args.channel_id, 'C1');
+  assert.equal(args.thread_ts, '1700000000.000100');
+  assert.equal(args.initial_comment, '로그입니다');
+  const uploads = args.file_uploads as { filename: string; file: Buffer }[];
+  assert.deepEqual(uploads.map((u) => [u.filename, [...u.file]]), [['a.png', [1, 2]]]);
+  assert.equal(store.getWatch(KEY)?.last_ts, sent.ts);
+});
+
+test('직접 답장: 글 없이 파일만 보낼 수 있고, 글도 파일도 없으면 막는다', async () => {
+  const { engine, calls } = sendSetup([]);
+  await engine.reply(KEY, '  ', [{ filename: 'a.png', data: new Uint8Array([1]) }]);
+  assert.equal(calls[0][1].initial_comment, undefined);
+  await assert.rejects(engine.reply(KEY, ' ', []), /보낼 내용이 없습니다/);
+  await engine.reply(KEY, '글만');
+  assert.equal(calls[1][0], 'postMessage');
+});
+
+test('리액션: 달기·떼기를 그 대화 채널의 메시지에 보내고, 이미 달렸거나 이미 없으면 성공으로 본다', async () => {
+  const { engine, calls } = sendSetup([]);
+  await engine.react(KEY, '1700000001.000000', '+1', true);
+  await engine.react(KEY, '1700000001.000000', '+1', false);
+  assert.deepEqual(calls, [
+    ['reactions.add', { channel: 'C1', timestamp: '1700000001.000000', name: '+1' }],
+    ['reactions.remove', { channel: 'C1', timestamp: '1700000001.000000', name: '+1' }],
+  ]);
+  await engine.react(KEY, '1700000001.000000', 'dup', true);
+  await assert.rejects(engine.react(KEY, '1700000001.000000', 'bad', true), /invalid_name/);
+});

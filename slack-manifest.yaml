@@ -11,6 +11,8 @@ oauth_config:
       - groups:history
       - mpim:history
       - search:read
+      - files:write
+      - reactions:write
 settings:
   event_subscriptions:
     user_events:

@@ -95,3 +95,19 @@ test('readOlder: 스레드는 본문을 빼고 기준 이전 최근 N개, 남은
   assert.deepEqual(last.messages.map((m) => m.ts), ['2']);
   assert.equal(last.before, null);
 });
+
+test('파일을 올린 메시지(file_share)도 읽고, 리액션은 이름·개수·내가 달았는지로 정리한다', async () => {
+  const { client } = fakeClient({
+    history: () => ({
+      messages: [
+        msg('2', { subtype: 'file_share', text: '로그', files: [{ name: 'a.log' }] }),
+        msg('1', { reactions: [{ name: '+1', count: 2, users: ['UB', 'UME'] }, { name: 'eyes', count: 1, users: ['UB'] }] }),
+      ],
+    }),
+  });
+  const r = await createConversationReader(client, 'UME').read('D1', null);
+  assert.deepEqual(r.map((m) => m.ts), ['1', '2']);
+  assert.deepEqual(r[0].reactions, [{ name: '+1', count: 2, mine: true }, { name: 'eyes', count: 1, mine: false }]);
+  assert.equal(r[1].text, '로그\n[첨부 파일: a.log]');
+  assert.equal(r[1].reactions, undefined);
+});

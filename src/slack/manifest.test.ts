@@ -10,7 +10,7 @@ test('저장소의 slack-manifest.yaml은 기본 옵션 생성 결과와 같다'
 });
 
 test('선택 기능을 끄면 해당 권한과 이벤트가 빠진다', () => {
-  const m = buildManifest({ ...DEFAULT_OPTIONS, privateChannels: false, groupDms: false, personaLearning: false });
+  const m = buildManifest({ ...DEFAULT_OPTIONS, privateChannels: false, groupDms: false, personaLearning: false, files: false, reactions: false });
   assert.deepEqual(m.oauth_config.scopes.user, ['im:history', 'channels:history', 'chat:write', 'users:read']);
   assert.deepEqual(m.settings.event_subscriptions.user_events, ['message.im', 'message.channels']);
 });
@@ -30,7 +30,7 @@ test('생성 링크는 JSON을 URL 인코딩해 담는다', () => {
 test('missingScopes: 필수와 선택 권한을 나눠 알려준다', () => {
   assert.deepEqual(missingScopes(['im:history', 'channels:history', 'chat:write', 'users:read']), {
     required: [],
-    optional: ['groups:history', 'mpim:history', 'search:read'],
+    optional: ['groups:history', 'mpim:history', 'search:read', 'files:write', 'reactions:write'],
   });
   assert.deepEqual(missingScopes(['im:history', 'search:read']).required, ['channels:history', 'chat:write', 'users:read']);
 });

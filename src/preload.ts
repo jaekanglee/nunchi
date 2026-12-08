@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 contextBridge.exposeInMainWorld('nunchi', {
   platform: process.platform,
@@ -13,7 +13,11 @@ contextBridge.exposeInMainWorld('nunchi', {
   clockIn: () => ipcRenderer.invoke('work:clockIn'),
   addLink: (url: string) => ipcRenderer.invoke('link:add', url),
   sendDraft: (id: number, text: string) => ipcRenderer.invoke('draft:send', id, text),
-  reply: (key: string, text: string) => ipcRenderer.invoke('message:reply', key, text),
+  reply: (key: string, text: string, files: { name: string; path?: string; data?: Uint8Array }[] = []) => ipcRenderer.invoke('message:reply', key, text, files),
+  react: (key: string, ts: string, name: string, on: boolean) => ipcRenderer.invoke('message:react', key, ts, name, on),
+  clipboardFiles: () => ipcRenderer.invoke('clipboard:files'),
+  pathForFile: (file: File) => webUtils.getPathForFile(file), // 끌어다 놓은 파일의 경로. 붙여넣은 이미지처럼 경로가 없으면 ''
+  showEmojiPanel: () => ipcRenderer.invoke('emoji:panel'),
   ignoreDraft: (id: number) => ipcRenderer.invoke('draft:ignore', id),
   onChange: (cb: () => void) => ipcRenderer.on('state:changed', () => cb()),
   setWatchName: (key: string, name: string | null) => ipcRenderer.invoke('watch:setName', key, name),

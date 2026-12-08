@@ -7,7 +7,7 @@ export async function startGateway(opts: {
   userToken: string;
   appToken: string;
   onMessage: (event: MessageEvent) => void;
-}): Promise<{ app: App; myUserId: string; teamUrl: string; teamId: string }> {
+}): Promise<{ app: App; myUserId: string; teamUrl: string; teamId: string; scopes: string[] }> {
   const app = new App({
     token: opts.userToken,
     appToken: opts.appToken,
@@ -25,5 +25,6 @@ export async function startGateway(opts: {
   });
 
   await app.start();
-  return { app, myUserId, teamUrl: auth.url as string, teamId: auth.team_id as string };
+  // 선택 권한(파일 첨부·리액션)이 실제로 붙었는지 화면이 알 수 있게 토큰의 권한 목록도 넘긴다
+  return { app, myUserId, teamUrl: auth.url as string, teamId: auth.team_id as string, scopes: auth.response_metadata?.scopes ?? [] };
 }

@@ -540,16 +540,39 @@ export function createEngine(deps: EngineDeps) {
     read,
     remember,
     send: post,
-    // 초안 없이 내가 직접 쓴 답장. 보내면 열린 초안은 무효
-    async reply(key: string, text: string) {
+    // 초안 없이 내가 직접 쓴 답장(파일 첨부 가능). 보내면 열린 초안은 무효
+    async reply(key: string, text: string, files: { filename: string; data: Uint8Array }[] = []) {
       const w = store.getWatch(key);
       if (!w) throw new Error('감시 중인 대화가 아닙니다');
-      if (!text.trim()) throw new Error('보낼 내용이 없습니다');
-      const res = await client.chat.postMessage({ channel: w.channel, text, thread_ts: w.root_ts ?? undefined });
+      if (!text.trim() && !files.length) throw new Error('보낼 내용이 없습니다');
+      if (files.length) {
+        await client.filesUploadV2({
+          channel_id: w.channel,
+          thread_ts: w.root_ts ?? undefined,
+          initial_comment: text.trim() ? text : undefined,
+          file_uploads: files.map((f) => ({ file: Buffer.from(f.data), filename: f.filename })),
+        });
+      } else {
+        const res = await client.chat.postMessage({ channel: w.channel, text, thread_ts: w.root_ts ?? undefined });
+        if (res.ts) store.setLastMessage(key, res.ts, '나', text);
+      }
       store.supersedeOpen(key);
       store.touchWatch(key);
-      if (res.ts) store.setLastMessage(key, res.ts, '나', text);
+      // 업로드 응답에는 메시지 ts가 없어 목록의 마지막 메시지는 Slack에서 다시 읽어 맞춘다
+      if (files.length) remember(key, await read(w.channel, w.root_ts), w.root_ts === null);
       deps.onChange();
+    },
+    // 메시지에 리액션 달기·떼기. 두 번 눌러 이미 그 상태면 성공으로 본다
+    async react(key: string, ts: string, name: string, on: boolean) {
+      const w = store.getWatch(key);
+      if (!w) throw new Error('감시 중인 대화가 아닙니다');
+      const args = { channel: w.channel, timestamp: ts, name };
+      try {
+        await (on ? client.reactions.add(args) : client.reactions.remove(args));
+      } catch (err) {
+        const code = (err as { data?: { error?: string } }).data?.error;
+        if (code !== (on ? 'already_reacted' : 'no_reaction')) throw err;
+      }
     },
     ignore(id: number) {
       store.setDraftStatus(id, 'ignored');

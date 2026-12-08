@@ -111,11 +111,16 @@ export function createConversationReader(client: WebClient, myUserId: string, my
   async function toThreadMessages(raw: SlackMessage[]): Promise<ThreadMessage[]> {
     const out: ThreadMessage[] = [];
     for (const m of raw) {
-      if (!m.user || m.subtype !== undefined) continue;
+      // 파일을 올린 메시지는 file_share로 오기도 한다. 그 밖의 subtype(입장·봇 등)은 대화가 아니다
+      if (!m.user || (m.subtype !== undefined && m.subtype !== 'file_share')) continue;
       let text = m.text ?? '';
       const mentions = extractMentions(text);
       // 첨부 파일·링크 미리보기는 텍스트에 없으므로 무엇이 붙었는지만 적어준다
-      const extra = m as { files?: { name?: string }[]; attachments?: { title?: string; from_url?: string }[] };
+      const extra = m as {
+        files?: { name?: string }[];
+        attachments?: { title?: string; from_url?: string }[];
+        reactions?: { name: string; count?: number; users?: string[] }[];
+      };
       for (const f of extra.files ?? []) text += `\n[첨부 파일: ${f.name ?? '이름 없음'}]`;
       for (const a of extra.attachments ?? []) text += `\n[링크 미리보기: ${a.title ?? ''} ${a.from_url ?? ''}]`;
       // <@U123> 멘션을 이름으로 풀어준다
@@ -124,7 +129,8 @@ export function createConversationReader(client: WebClient, myUserId: string, my
       }
       text = readableGroupMentions(text, myGroups());
       const edited = (m as { edited?: { ts?: string } }).edited?.ts;
-      out.push({ ts: m.ts, user: m.user, name: await nameOf(m.user), text, mentions, ...(edited ? { edited } : {}) });
+      const reactions = extra.reactions?.map((r) => ({ name: r.name, count: r.count ?? 1, mine: r.users?.includes(myUserId) ?? false }));
+      out.push({ ts: m.ts, user: m.user, name: await nameOf(m.user), text, mentions, ...(edited ? { edited } : {}), ...(reactions?.length ? { reactions } : {}) });
     }
     return out;
   }
