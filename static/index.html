@@ -1239,7 +1239,12 @@
     // state:changed가 몰려 와도 한 번에 하나씩만 그린다. 그리는 동안 온 알림은 끝난 뒤 한 번으로 합친다
     let refreshing = false;
     let refreshAgain = false;
+    // 한글 조합 중에 입력칸을 새로 그리면 조합이 끊겨 자모가 깨진다. 조합이 끝날 때까지 그리기를 미룬다
+    let composing = false;
+    document.addEventListener('compositionstart', () => { composing = true; }, true);
+    document.addEventListener('compositionend', () => { composing = false; if (refreshAgain) void refresh(); }, true);
     async function refresh() {
+      if (composing) { refreshAgain = true; return; }
       if (refreshing) { refreshAgain = true; return; }
       refreshing = true;
       try { do { refreshAgain = false; await refreshNow(); } while (refreshAgain); }
