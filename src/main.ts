@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { startGateway } from './slack/gateway.js';
 import { createConversationReader } from './slack/conversation.js';
 import { hasPersona, loadMyScope, loadPersona } from './responder/draft.js';
@@ -260,6 +260,7 @@ async function boot() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
+      autoplayPolicy: 'no-user-gesture-required', // 알림 소리는 클릭 없이 재생한다
     },
   });
   // 광고 iframe 등에서 새 창을 열려고 하면 앱 창 대신 기본 브라우저로. 앱 화면 자체는 다른 주소로 이동하지 않는다
@@ -313,6 +314,41 @@ async function boot() {
     lastBadge = count;
     if (process.platform === 'win32') win.setOverlayIcon(count ? redDot : null, count ? `처리 필요 ${count}건` : '');
     else app.setBadgeCount(count);
+    if (isMac) tray.setTitle(count ? String(count) : ''); // 메뉴 막대에서 아이콘 옆 숫자
+    tray.setToolTip(count ? `Nunchi · 처리 필요 ${count}건` : 'Nunchi');
+  };
+
+  // 메뉴 막대(Windows·Linux는 알림 영역) 아이콘. macOS는 다크 모드에 맞춰 색이 바뀌는 템플릿 이미지를 쓴다
+  const tray = new Tray(isMac ? path.join(__dirname, '..', 'assets', 'trayTemplate.png') : nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
+  const showMain = () => {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  };
+  const updateTrayMenu = () => {
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Nunchi 열기', click: showMain },
+      { type: 'separator' },
+      {
+        label: '알림 소리',
+        type: 'checkbox',
+        checked: store.getSetting('notifySound', SETTINGS.notifySound.fallback) === 'on',
+        click: (item) => {
+          store.setSetting('notifySound', item.checked ? 'on' : 'off');
+          onChange();
+        },
+      },
+      { type: 'separator' },
+      { label: '종료', click: () => app.quit() },
+    ]));
+  };
+  // 새 메시지 알림. 소리는 OS 기본음 대신 앱의 샘플 소리를 화면에서 재생한다 (설정이 무음이면 소리 없이)
+  const notify = (title: string, body: string) => {
+    const n = new Notification({ title, body, silent: true });
+    n.on('click', showMain);
+    n.show();
+    if (store.getSetting('notifySound', SETTINGS.notifySound.fallback) === 'on' && !win.isDestroyed()) win.webContents.send('sound:play');
   };
   // 떠 있는 채팅 창: 대화 key마다 하나. 앱이 끝나서 닫히는 창은 되살릴 목록에 남긴다
   const floats = new Map<string, BrowserWindow>();
@@ -385,8 +421,10 @@ async function boot() {
       else fw.close();
     }
     updateBadge();
+    updateTrayMenu();
   };
   updateBadge();
+  updateTrayMenu();
 
   // 지난번에 떠 있던 창을 되살린다. 그사이 목록에서 빠진 대화는 건너뛴다
   floatList = pruneFloatWindows(floatList, new Set(store.listWatches().map((w) => w.key)));
@@ -428,7 +466,7 @@ async function boot() {
       store,
       readConversation: reader,
       persona,
-      notify: (title, body) => new Notification({ title, body }).show(),
+      notify,
       onChange,
     });
 

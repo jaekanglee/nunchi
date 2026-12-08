@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('nunchi', {
   openLink: (url: string) => ipcRenderer.invoke('link:open', url),
   linkMenu: (url: string, text: string) => ipcRenderer.invoke('link:contextMenu', url, text),
   onToast: (cb: (text: string) => void) => ipcRenderer.on('toast', (_e, text: string) => cb(text)),
+  onSound: (cb: () => void) => ipcRenderer.on('sound:play', () => cb()),
   setup: {
     status: () => ipcRenderer.invoke('setup:status'),
     saveTokens: (userToken: string, appToken: string) => ipcRenderer.invoke('setup:saveTokens', { userToken, appToken }),

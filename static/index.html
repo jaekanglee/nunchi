@@ -340,6 +340,7 @@
     <button id="work" class="btn"></button>
     <label class="ctl">감지 <select id="autoDetect"><option value="on">멘션·DM 자동</option><option value="off">링크만</option></select></label>
     <label class="ctl">전송 <select id="sendMode"><option value="draft">초안만</option><option value="auto">자동</option></select></label>
+    <label class="ctl">알림 <select id="notifySound"><option value="on">소리</option><option value="off">무음</option></select></label>
     <div class="spacer"></div>
     <button id="summarizeStale" class="btn" title="요약이 없거나 요약 뒤 새 메시지가 온 대화를 모두 요약">✦ 모두 요약</button>
     <button id="openSettings" class="btn settings-btn" title="모델, Slack 연결, 말투 학습"><span class="gear">⚙</span>설정</button>
@@ -1101,6 +1102,7 @@
     function renderTop() {
       $('autoDetect').value = state.settings.autoDetect;
       $('sendMode').value = state.settings.sendMode;
+      $('notifySound').value = state.settings.notifySound;
       const off = state.settings.paused === 'on';
       const backlog = state.watches.filter((w) => w.reply_state === 'unknown').length;
       const offAt = state.settings.autoOffAt;
@@ -1162,6 +1164,12 @@
     $('inboxToggle').onclick = () => { inboxCollapsed = !inboxCollapsed; $('inboxSec').classList.toggle('collapsed', inboxCollapsed); };
     $('autoDetect').onchange = (e) => api.setSetting('autoDetect', e.target.value);
     $('sendMode').onchange = (e) => api.setSetting('sendMode', e.target.value);
+    const chime = new Audio('../assets/notify.wav');
+    // 무음에서 소리로 바꾸면 어떤 소리인지 한 번 들려준다
+    $('notifySound').onchange = (e) => {
+      api.setSetting('notifySound', e.target.value);
+      if (e.target.value === 'on') void chime.play().catch(() => {});
+    };
     for (const id of ['model', 'judgeModel', 'codeModel', 'draftEffort', 'summaryEffort']) $(id).onchange = (e) => api.setSetting(id, e.target.value);
     // withLoading은 끝나면 예전 글자로 되돌려서 쓰지 않는다 (출근↔퇴근으로 글자가 바뀌어야 한다)
     $('work').onclick = async () => {
@@ -1541,6 +1549,10 @@
     // 처음 켰을 때 준비가 안 됐으면 설정 화면부터
     if (!FLOAT) loadSetup().then((s) => { if (!s.running && !(s.tokens && s.persona)) $('setup').hidden = false; });
     api.onToast((text) => toast(text));
+    api.onSound(() => {
+      chime.currentTime = 0;
+      void chime.play().catch(() => {});
+    });
     api.onChange(refresh);
     refresh();
     // SSH에서 ctl로 바꾼 설정도 화면에 반영되도록 주기적으로 새로 읽는다 (대화 상세는 Slack 호출이라 제외)

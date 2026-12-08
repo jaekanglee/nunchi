@@ -104,3 +104,9 @@ test('자동 퇴근 시각: HH:MM(24시간) 또는 none', () => {
   for (const v of ['19:00', '00:00', '23:59', 'none']) assert.equal(validateSetting('autoOffAt', v), null, v);
   for (const v of ['25:00', '7:00', '19:60', '']) assert.ok(validateSetting('autoOffAt', v), v);
 });
+
+test('알림 소리: on(소리) 또는 off(무음), 기본은 소리', () => {
+  assert.equal(SETTINGS.notifySound.fallback, 'on');
+  assert.equal(validateSetting('notifySound', 'off'), null);
+  assert.match(validateSetting('notifySound', 'loud')!, /쓸 수 없는 값/);
+});

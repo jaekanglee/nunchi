@@ -578,3 +578,29 @@ test('출근: 밀린 대화(아직 판단 안 한 남의 말이 마지막)만 �
   assert.equal(summarized.length, 1);
   assert.equal(store.listDraftsByKey('D2:dm').length + store.listDraftsByKey('D3:dm').length, 0);
 });
+
+test('새 메시지 알림: 남이 보낸 감시 대화 메시지마다 알리고, 내 말·퇴근 중·끈 대화는 알리지 않는다', async () => {
+  const store = openStore(':memory:');
+  const notified: [string, string][] = [];
+  const client = { search: { messages: async () => ({ messages: { matches: [] } }) } } as unknown as WebClient;
+  const engine = createEngine({
+    client,
+    myUserId: 'UME',
+    store,
+    readConversation: { read: async () => [said('1700000000.000100', 'UA')], nameOf: async (u: string) => ({ UA: '서연' })[u] ?? u },
+    persona: { styleGuide: 'S', relationships: [], pairs: [] },
+    notify: (title, body) => notified.push([title, body]),
+    onChange: () => {},
+    judge: async (): Promise<ClaudeResult<Judgment>> => ({ output: { needs_my_reply: false, reason: 'r', topic: 't' }, costUsd: 0, usage }),
+  });
+  await engine.handleEvent({ ...dm('1700000000.000100'), text: '<@UME> 잠깐 볼래요?' });
+  assert.deepEqual(notified, [['서연 · DM', '@나 잠깐 볼래요?']]);
+
+  await engine.handleEvent({ ...dm('1700000001.000000'), user: 'UME', text: '넵' });
+  store.setSetting('paused', 'on');
+  await engine.handleEvent(dm('1700000002.000000'));
+  store.setSetting('paused', 'off');
+  store.setWatchMode('D1:dm', 'off');
+  await engine.handleEvent(dm('1700000003.000000'));
+  assert.equal(notified.length, 1);
+});

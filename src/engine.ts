@@ -18,6 +18,7 @@ import type { CostFields, Store } from './store/db.js';
 import { resolveLlm, type Llm, type Usage } from './llm/claude.js';
 import { SETTINGS, parseDirs, parseGroups, parseKeywordMap, parseList, thresholdsFrom } from './ctl/settings.js';
 import { cachedProjects } from './projects.js';
+import { noticeText } from './notice.js';
 
 const SUMMARY_KEEP = 300; // 요약은 긴 스레드도 최근 300개까지 읽는다
 const LLM_CONCURRENCY = 2; // claude -p 하나가 수백 MB를 쓴다 (실측 약 260MB). 여러 대화가 한꺼번에 와도 이만큼만 띄운다
@@ -298,9 +299,6 @@ export function createEngine(deps: EngineDeps) {
         ...costFields(drafted),
       });
 
-      // 출근 처리 중에는 대화마다 알림을 띄우지 않는다 (사용자가 이미 자리에 있다)
-      if (!held && decision === 'escalate') deps.notify(`⚠️ 직접 확인 필요 · ${last.name}`, `${last.text}\n— ${result.reason}`);
-      if (!held && decision === 'approve') deps.notify(`초안 승인 대기 · ${last.name}`, `${result.reply}\n— 자동 전송 안 함: ${hold.join(' · ')}`);
       if (decision === 'auto') {
         const [min, max] = [ms('autoSendMinSec'), ms('autoSendMaxSec')].sort((a, b) => a - b);
         const delay = min + Math.random() * (max - min);
@@ -479,6 +477,12 @@ export function createEngine(deps: EngineDeps) {
       const { channel, rootTs } = splitKey(key);
       if (reason === 'watched') store.touchWatch(key);
       else store.addWatch(key, channel, rootTs, reason);
+      // 새 메시지 알림. 퇴근 중이거나 끈 대화는 목록에만 쌓는다
+      if (e.user && store.getSetting('paused', 'off') === 'off' && store.getWatch(key)?.mode !== 'off') {
+        const name = await deps.readConversation.nameOf(e.user);
+        const where = channel.startsWith('D') ? 'DM' : store.getWatch(key)?.channel_name;
+        deps.notify(where ? `${name} · ${where}` : name, await noticeText(e.text ?? '', myUserId, deps.readConversation.nameOf));
+      }
       schedule(key, isUrgent(e, myUserId, parseGroups(store.getSetting('mentionGroups', 'none'))) ? 'urgent' : 'batch');
       deps.onChange();
     },
