@@ -5,7 +5,18 @@ import type { Project } from '../projects.js';
 // mentions: 원본 텍스트의 멘션 ID (사용자 U…, 그룹 S…, 전체 !here 등). text는 사람이 읽게 바꾼 것이라 규칙 판단은 이걸로 한다
 // edited: Slack edited.ts (수정된 메시지만). 증분 요약이 요약 뒤 수정됐는지 볼 때만 쓰고 프롬프트에는 넣지 않는다
 export type Reaction = { name: string; count: number; mine: boolean };
-export type ThreadMessage = { ts: string; user: string; name: string; text: string; mentions?: string[]; edited?: string; reactions?: Reaction[] };
+export type ThreadMessage = {
+  ts: string;
+  user: string;
+  name: string;
+  text: string;
+  mentions?: string[];
+  edited?: string;
+  reactions?: Reaction[];
+  is_root?: boolean; // 채널 스레드의 본문(root_ts와 같은 메시지)만 true. DM은 필드 없음
+  thread_ts?: string; // 소속 스레드의 루트 ts. 본문·답글 모두 실린다 (Slack 원본 필드와 같은 이름)
+  reply_count?: number; // 본문에 Slack이 붙이는 답글 수. 본문만
+};
 export type Relationship = { user_id: string; name: string; register: string; tone: string; notes: string };
 export type Persona = { styleGuide: string; relationships: Relationship[]; pairs: Pair[]; myScope?: string };
 // 내가 정한 판단 근거: 담당 업무, 등록한 프로젝트(이름·키워드), 지침. none이거나 비면 섹션을 넣지 않는다
@@ -36,7 +47,7 @@ export function buildPrompt(thread: ThreadMessage[], persona: Persona, myUserId:
   const examples = pickExamples(persona.pairs, partnerIds, 12);
 
   const transcript = thread
-    .map((m) => `[${m.user === myUserId ? '나' : m.name}] ${m.text}`)
+    .map((m) => `${m.is_root !== undefined ? (m.is_root ? '[본문] ' : '[댓글] ') : ''}[${m.user === myUserId ? '나' : m.name}] ${m.text}`)
     .join('\n');
 
   const context = [

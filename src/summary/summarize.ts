@@ -64,7 +64,7 @@ export function editMark(thread: ThreadMessage[], basisTs: string): string {
 
 // prevBody가 있으면 thread는 이전 요약 이후의 새 메시지만이다
 export async function summarizeConversation(thread: ThreadMessage[], myUserId: string, llm?: Llm, prevBody?: string): Promise<ClaudeResult<ConversationSummary>> {
-  const transcript = thread.map((m) => `[${m.user === myUserId ? '나' : m.name}] ${m.text}`).join('\n');
+  const transcript = thread.map((m) => `${m.is_root !== undefined ? (m.is_root ? '[본문] ' : '[댓글] ') : ''}[${m.user === myUserId ? '나' : m.name}] ${m.text}`).join('\n');
   const prompt =
     prevBody === undefined
       ? `<conversation>\n${transcript}\n</conversation>`

@@ -108,6 +108,8 @@ export function createEngine(deps: EngineDeps) {
     store.setWatchTitle(key, conversationTitle(thread, isDm, myUserId));
     const last = thread.at(-1);
     if (last) store.setLastMessage(key, last.ts, last.user === myUserId ? '나' : last.name, last.text);
+    const root = thread.find((m) => m.is_root);
+    if (root?.reply_count !== undefined) store.setReplyCount?.(key, root.reply_count);
     if (thread[0]) store.setParticipants(key, thread[0].ts, participantNames(thread, myUserId));
     void ensureChannelName(key);
   }

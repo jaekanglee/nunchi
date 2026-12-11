@@ -219,6 +219,44 @@
     .event { align-self: center; max-width: 86%; font-size: 12px; color: var(--sub); background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 6px 12px; white-space: pre-wrap; }
     .timeline .draft { align-self: stretch; margin: 0; }
     .timeline .older { align-self: center; font-size: 12px; }
+    /* 스레드 본문 카드 + 댓글 레일 (채널 대화만. DM은 말풍선 그대로) */
+    .thread-root { align-self: stretch; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+    .thread-root .who { font-size: 12px; color: var(--sub); margin: 0 0 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .thread-root .who b { color: var(--text); font-weight: 700; }
+    .thread-root .root-badge { background: var(--brand-soft); color: var(--brand); border-radius: 6px; padding: 0 7px; font-size: 11px; font-weight: 700; flex: none; }
+    .thread-replies-label { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--sub); margin: 2px 0 0 2px; }
+    .thread-rail { align-self: stretch; border-left: 2px solid var(--line); margin: 0 0 6px 10px; padding: 2px 0 2px 18px; display: flex; flex-direction: column; gap: 10px; }
+    .thread-rail .msg { max-width: 100%; }
+    .thread-rail .msg .text { border-radius: 12px; }
+    .thread-rail .msg.mine .text { background: var(--brand-soft); color: var(--text); }
+    .thread-rail .msg.mine .who b { color: var(--brand); }
+    /* 내가 불린 댓글은 왼쪽 테두리와 배지를 강조한다 */
+    .thread-rail .msg.trigger { border-left: 3px solid var(--red); padding-left: 10px; margin-left: -13px; }
+    .thread-rail .msg.trigger .who .trigger-badge { background: var(--red-soft); color: var(--red); border-radius: 6px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+    /* 초안 기준선: 초안이 어느 메시지까지 보고 쓰였는지 경계 */
+    .basis-line { align-self: stretch; display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; color: var(--brand); }
+    .basis-line::before, .basis-line::after { content: ""; flex: 1; border-top: 2px dashed color-mix(in srgb, var(--brand) 55%, transparent); }
+    .basis-line.stale { color: var(--amber); }
+    .basis-line.stale::before, .basis-line.stale::after { border-top-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+    /* 사이드바 채널 그룹 */
+    .watch-group { margin: 8px 2px 2px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--sub); }
+    .watch-group .chev { margin-left: auto; font-size: 12px; color: var(--faint); transition: transform .15s; }
+    .watch-group.collapsed .chev { transform: rotate(-90deg); }
+    .watch-group-body.collapsed { display: none; }
+    .watch .thread-meta { font-size: 11px; color: var(--faint); margin-top: 2px; }
+    /* 사이드바 2단: 채널 목록 → 그 채널의 본문 목록 */
+    #channelList { flex: none; padding: 4px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; max-height: 40%; overflow: auto; }
+    #channelList:empty { display: none; }
+    .chan-row { padding: 7px 10px; border-radius: 10px; cursor: pointer; display: flex; gap: 10px; align-items: center; }
+    .chan-row:hover { background: var(--panel-2); }
+    .chan-row.selected { background: var(--brand-soft); }
+    .chan-row .avatar { width: 26px; height: 26px; font-size: 12px; border-radius: 8px; }
+    .chan-row .chan-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chan-row .chan-time { flex: none; font-size: 11px; color: var(--faint); }
+    .chan-row .due { background: var(--brand); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 10px; flex: none; }
+    #bodyListWrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #bodyHead { flex: none; padding: 12px 12px 4px; font-size: 12px; font-weight: 700; color: var(--sub); display: flex; align-items: center; gap: 6px; }
+    #bodyHead:empty { display: none; }
     /* 마크다운: 블록 사이 간격, 제목·코드·인용·목록·표. 색은 말풍선 글자색(currentColor)을 따른다 */
     .md > * { margin: 0; }
     .md > * + * { margin-top: 6px; }
@@ -382,7 +420,11 @@
         </div>
       </div>
       <div class="tabs" id="watchTabs"></div>
-      <div id="watches"></div>
+      <div id="channelList"></div>
+      <div id="bodyListWrap">
+        <div id="bodyHead"></div>
+        <div id="watches"></div>
+      </div>
       <div id="adSlot" hidden><span class="ad-label">광고</span></div>
     </aside>
     <div class="divider" id="sideDivider" title="드래그해서 폭 조절 · 더블클릭하면 기본값"></div>
@@ -892,6 +934,9 @@
       try { localStorage.setItem('watchTab', tab); } catch {}
       renderWatches();
     }
+    // 선택한 채널 (채널 탭 전용). 비면 선택한 대화가 속한 채널을 쓴다
+    let selectedChannel = null;
+    try { selectedChannel = localStorage.getItem('selectedChannel'); } catch {}
     function renderWatches() {
       $('watchTabs').replaceChildren(...Object.entries(TABS).map(([tab, label]) => {
         const list = state.watches.filter((w) => tabOf(w) === tab);
@@ -899,7 +944,47 @@
         return el('button', { type: 'button', className: tab === watchTab ? 'on' : '', title: due ? `답할 차례 ${due}개` : '', onclick: () => setWatchTab(tab) },
           `${label} ${list.length}`, due ? el('span', { className: 'due', textContent: due }) : '');
       }));
-      $('watches').replaceChildren(...state.watches.filter((w) => tabOf(w) === watchTab).map(watchRow));
+      const inTab = state.watches.filter((w) => tabOf(w) === watchTab);
+      if (watchTab !== 'channel') {
+        $('channelList').replaceChildren();
+        $('bodyHead').replaceChildren();
+        $('watches').replaceChildren(...inTab.map(watchRow));
+        return;
+      }
+      // 채널 탭: 채널(id)별로 묶는다. 이름 없는 채널은 마지막에 한 그룹으로
+      const groups = [];
+      const byChan = new Map();
+      for (const w of inTab) {
+        const id = w.channel;
+        if (!byChan.has(id)) { byChan.set(id, { name: w.channel_name || '채널 미확인', list: [] }); groups.push(id); }
+        byChan.get(id).list.push(w);
+      }
+      const selWatch = state.watches.find((w) => w.key === selected);
+      const activeChan = (selectedChannel && byChan.has(selectedChannel) ? selectedChannel : null) ?? (selWatch && (byChan.get(selWatch.channel)?.list ?? []).some((w) => w.key === selected) ? selWatch.channel : null) ?? groups[0] ?? null;
+      const chanRows = groups.map((id) => {
+        const g = byChan.get(id);
+        const latest = g.list.reduce((acc, w) => (!acc || (w.last_ts && Number(w.last_ts) > Number(acc.last_ts ?? 0)) ? w : acc), null);
+        const due = g.list.filter((w) => w.reply_state === 'unknown').length;
+        return el('div', {
+          className: `chan-row ${id === activeChan ? 'selected' : ''}`, title: `${g.name} · 본문 ${g.list.length}개`,
+          onclick: () => {
+            selectedChannel = id;
+            try { localStorage.setItem('selectedChannel', id); } catch {}
+            renderWatches();
+          },
+        }, avatar(g.name.startsWith('#') ? g.name.slice(1) : g.name),
+          el('span', { className: 'chan-name', textContent: g.name }),
+          due ? el('span', { className: 'due', textContent: due }) : '',
+          el('span', { className: 'count', textContent: g.list.length }),
+          latest?.last_ts ? el('span', { className: 'chan-time', textContent: shortTime(latest.last_ts) }) : '');
+      });
+      $('channelList').replaceChildren(...chanRows);
+      const active = activeChan ? byChan.get(activeChan) : null;
+      $('bodyHead').replaceChildren(...(active ? [
+        el('span', { textContent: `${active.name}의 본문` }),
+        el('span', { className: 'count', textContent: active.list.length }),
+      ] : []));
+      $('watches').replaceChildren(...(active ? active.list.map(watchRow) : []));
     }
     function renameInput(w) {
       let done = false;
@@ -925,6 +1010,10 @@
         ...Object.entries(MODE).map(([v, t]) => el('option', { value: v, textContent: t, selected: w.mode === v })));
       // 제목: LLM이 붙인 주제, 없으면 첫 메시지 앞부분
       const people = w.participants ? JSON.parse(w.participants) : [];
+      const isThreadRow = w.root_ts != null;
+      const threadMeta = isThreadRow && w.reply_count != null
+        ? `💬 스레드 댓글 ${w.reply_count}개${w.last_ts && w.last_ts !== w.first_ts ? ` · 마지막 ${w.last_name ?? ''} ${shortTime(w.last_ts)}` : ''}`
+        : isThreadRow ? '💬 스레드 댓글' : '';
       const meta = [w.channel_name, w.first_ts ? `${fullTime(w.first_ts)} 시작` : ''].filter(Boolean).join(' · ');
       const body = el('div', { className: 'body' },
         el('div', { className: 'top' },
@@ -932,6 +1021,7 @@
           renaming === w.key ? renameInput(w) : el('div', { className: `name ${w.pinned_name ? 'pinned' : ''}`, textContent: (w.pinned_name ? '📌 ' : '') + nameOf(w), title: w.title ?? '' }),
           el('span', { className: 'hint', style: 'flex:none', textContent: w.last_ts ? shortTime(w.last_ts) : '' })),
         meta ? el('div', { className: 'meta-line', textContent: meta }) : '',
+        threadMeta ? el('div', { className: 'thread-meta', textContent: threadMeta }) : '',
         el('div', { className: 'last', textContent: w.last_ts ? `${w.last_name}: ${w.last_text}` : '아직 읽지 않음' }),
         el('div', { className: 'top', style: 'margin-top:6px;flex-wrap:wrap;row-gap:4px' },
           el('span', { style: 'display:flex;gap:6px;align-items:center;min-width:0' },
@@ -951,6 +1041,22 @@
     let older = { key: null, messages: [], drafts: [], before: undefined, loading: false };
     let keepFromBottom = null; // 이전 메시지를 위에 붙인 뒤 보던 자리를 그대로 두기 위한 아래로부터의 거리
     const convSig = (key) => JSON.stringify([state.watches.find((w) => w.key === key), state.openDrafts.filter((d) => d.key === key)]);
+
+    // 내가 속한 그룹 멘션 ID 목록 (트리거 판정용)
+    const myGroups = () => { const g = state.settings?.mentionGroups; return g && g !== 'none' ? g.split(',').filter(Boolean) : []; };
+    // 이 메시지가 나를 불렀는지 (트레이거 강조용): 나·내 그룹·전체 멘션
+    const isTrigger = (m, me) => { const ms = m.mentions ?? []; return ms.includes(me) || ms.some((x) => myGroups().includes(x) || x.startsWith('!')); };
+    // 메시지 말풍선 하나. trigger면 "이 메시지에서 불림" 배지를 붙인다 (스레드 댓글 레일에서만)
+    function msgNode(key, m, me, sentTs, trigger = false) {
+      const mine = m.user === me;
+      return el('div', { className: `msg ${mine ? 'mine' : ''} ${trigger ? 'trigger' : ''}` },
+        el('div', { className: 'who' },
+          el('b', { textContent: mine ? '나' : m.name }),
+          trigger ? el('span', { className: 'trigger-badge', textContent: '이 메시지에서 불림' }) : '',
+          `${sentTs.has(m.ts) ? '눈치가 보냄 · ' : ''}${time(m.ts)}`),
+        el('div', { className: 'text md' }, ...m.blocks.map(blockNode)),
+        reactionRow(key, m));
+    }
 
     // Slack 메시지와 눈치 기록을 시간순으로 합친다. refetch: 바뀐 게 없어도 다시 읽는다 (대화를 눌렀을 때)
     async function renderDetail(refetch = false) {
@@ -975,15 +1081,47 @@
       const rootTs = state.watches.find((w) => w.key === key)?.root_ts;
       const before = older.before !== undefined ? older.before : conv.messages.find((m) => m.ts !== rootTs)?.ts ?? null;
       const sentTs = new Set(drafts.map((d) => d.sent_ts).filter(Boolean));
-      const items = [
-        ...messages.map((m) => ({ t: Number(m.ts) * 1000, node: el('div', { className: `msg ${m.user === conv.me ? 'mine' : ''}` },
-          el('div', { className: 'who' }, el('b', { textContent: m.user === conv.me ? '나' : m.name }), `${sentTs.has(m.ts) ? '눈치가 보냄 · ' : ''}${time(m.ts)}`),
-          el('div', { className: 'text md' }, ...m.blocks.map(blockNode)),
-          reactionRow(key, m)) })),
-        ...drafts.map((d) => ({ t: d.created_at, node: OPEN.includes(d.status) ? draftCard(d)
-          : el('div', { className: 'event' }, `🤖 ${STATUS[d.status]} · ${d.category} · 위험 ${d.risk} — ${d.reason}`,
-            d.draft_text ? el('div', { className: 'md' }, el('div', { textContent: '초안:' }), ...d.blocks.map(blockNode)) : '') })),
-      ].sort((a, b) => a.t - b.t);
+      const draftNode = (d) => OPEN.includes(d.status) ? draftCard(d)
+        : el('div', { className: 'event' }, `🤖 ${STATUS[d.status]} · ${d.category} · 위험 ${d.risk} — ${d.reason}`,
+          d.draft_text ? el('div', { className: 'md' }, el('div', { textContent: '초안:' }), ...d.blocks.map(blockNode)) : '');
+      // 채널 스레드(is_root 있는 메시지)는 본문 카드 + 댓글 레일로 나눠 그린다. DM은 말풍선 타임라인 그대로
+      const threadRoot = messages.find((m) => m.is_root);
+      const isThread = !!threadRoot;
+      let plainItems = null;
+      let rootCard = null;
+      let railNodes = null;
+      let replyTotal = 0;
+      if (isThread) {
+        const replies = messages.filter((m) => !m.is_root);
+        replyTotal = threadRoot.reply_count ?? replies.length;
+        rootCard = el('div', { className: 'thread-root' },
+          el('div', { className: 'who' },
+            el('b', { textContent: threadRoot.user === conv.me ? '나' : threadRoot.name }),
+            el('span', { className: 'root-badge', textContent: '본문' }),
+            `${sentTs.has(threadRoot.ts) ? '눈치가 보냄 · ' : ''}${time(threadRoot.ts)}`),
+          el('div', { className: 'text md' }, ...threadRoot.blocks.map(blockNode)),
+          reactionRow(key, threadRoot));
+        // 초안은 basis_ts(그 초안이 본 마지막 메시지) 바로 뒤에 앵커링한다
+        const ordered = replies.map((m) => ({ basis: Number(m.ts), node: msgNode(key, m, conv.me, sentTs, isTrigger(m, conv.me)) }));
+        const sortedDrafts = [...drafts].sort((a, b) => Number(a.basis_ts) - Number(b.basis_ts) || a.created_at - b.created_at);
+        for (const d of sortedDrafts) {
+          const basis = Number(d.basis_ts);
+          const afterCount = replies.filter((m) => Number(m.ts) > basis).length;
+          const open = OPEN.includes(d.status);
+          const at = ordered.findIndex((e) => e.basis > basis);
+          const insertAt = at === -1 ? ordered.length : at;
+          const nodes = open
+            ? [el('div', { className: `basis-line ${afterCount ? 'stale' : ''}`, textContent: `초안이 이 메시지까지 보고 쓰였습니다${afterCount ? ` · 이후 새 댓글 ${afterCount}개` : ''}` }), draftNode(d)]
+            : [draftNode(d)];
+          ordered.splice(insertAt, 0, ...nodes.map((node) => ({ basis, node })));
+        }
+        railNodes = ordered.map((e) => e.node);
+      } else {
+        plainItems = [
+          ...messages.map((m) => ({ t: Number(m.ts) * 1000, node: msgNode(key, m, conv.me, sentTs) })),
+          ...drafts.map((d) => ({ t: d.created_at, node: draftNode(d) })),
+        ].sort((a, b) => a.t - b.t);
+      }
       // 다시 그릴 때 스크롤 위치 유지: 맨 아래를 보고 있었으면 새 메시지를 따라가고, 위를 읽고 있었으면 그대로
       const prevTl = document.querySelector('#detail .timeline');
       const prevSide = document.querySelector('#detail .side');
@@ -998,7 +1136,11 @@
       const prevSideTop = prevSide?.scrollTop ?? 0;
       const more = before === null ? (older.before === null ? el('div', { className: 'hint older', textContent: '대화의 처음입니다' }) : '')
         : el('button', { className: 'btn older', textContent: older.loading ? '불러오는 중…' : '이전 대화 더 보기', disabled: older.loading, onclick: () => loadOlder(key, before) });
-      const tl = el('div', { className: 'timeline' }, more, ...items.map((i) => i.node));
+      const tl = isThread
+        ? el('div', { className: 'timeline' }, rootCard,
+            el('div', { className: 'thread-replies-label', textContent: `💬 스레드 댓글 ${replyTotal}개` }),
+            el('div', { className: 'thread-rail' }, more, ...railNodes))
+        : el('div', { className: 'timeline' }, more, ...plainItems.map((i) => i.node));
       tl.onscroll = () => { if (tl.scrollTop < 40 && before) loadOlder(key, before); };
       const side = el('div', { className: 'side' }, summaryCard(selected, conv.summary));
       $('detail').className = '';

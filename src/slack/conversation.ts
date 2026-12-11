@@ -89,7 +89,7 @@ export function createConversationReader(client: WebClient, myUserId: string, my
       const r = await client.conversations.history({ channel, limit });
       raw = ((r.messages ?? []) as SlackMessage[]).reverse();
     }
-    return capMessages(await toThreadMessages(raw), { rootTs });
+    return capMessages(await toThreadMessages(raw, rootTs), { rootTs });
   }
 
   // 화면에서 위로 스크롤할 때: before보다 오래된 메시지 한 페이지(스레드 본문 제외)와 다음 페이지 기준(더 없으면 null)
@@ -105,10 +105,10 @@ export function createConversationReader(client: WebClient, myUserId: string, my
       raw = ((r.messages ?? []) as SlackMessage[]).reverse();
       next = r.has_more && raw[0] ? raw[0].ts : null;
     }
-    return { messages: await toThreadMessages(raw), before: next };
+    return { messages: await toThreadMessages(raw, rootTs), before: next };
   }
 
-  async function toThreadMessages(raw: SlackMessage[]): Promise<ThreadMessage[]> {
+  async function toThreadMessages(raw: SlackMessage[], rootTs: string | null = null): Promise<ThreadMessage[]> {
     const out: ThreadMessage[] = [];
     for (const m of raw) {
       // 파일을 올린 메시지는 file_share로 오기도 한다. 그 밖의 subtype(입장·봇 등)은 대화가 아니다
@@ -130,7 +130,14 @@ export function createConversationReader(client: WebClient, myUserId: string, my
       text = readableGroupMentions(text, myGroups());
       const edited = (m as { edited?: { ts?: string } }).edited?.ts;
       const reactions = extra.reactions?.map((r) => ({ name: r.name, count: r.count ?? 1, mine: r.users?.includes(myUserId) ?? false }));
-      out.push({ ts: m.ts, user: m.user, name: await nameOf(m.user), text, mentions, ...(edited ? { edited } : {}), ...(reactions?.length ? { reactions } : {}) });
+      // 스레드면 본문·답글 구분과 소속 루트를 싣는다 (화면이 본문 카드와 댓글 영역을 나눠 그릴 때 쓴다). DM(rootTs 없음)은 필드 없음
+      const inThread = rootTs !== null;
+      const isRoot = inThread && m.ts === rootTs;
+      out.push({
+        ts: m.ts, user: m.user, name: await nameOf(m.user), text, mentions,
+        ...(edited ? { edited } : {}), ...(reactions?.length ? { reactions } : {}),
+        ...(inThread ? { thread_ts: rootTs, is_root: isRoot, ...(isRoot && m.reply_count !== undefined ? { reply_count: m.reply_count } : {}) } : {}),
+      });
     }
     return out;
   }

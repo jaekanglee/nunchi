@@ -50,6 +50,30 @@ test('capMessages: 상한 넘는 중간 메시지만 자르고, 루트와 마지
   assert.equal(msgs[1].text, long); // 입력은 바꾸지 않는다
 });
 
+test('read: 스레드면 본문에 is_root·reply_count, 답글에 thread_ts를 싣는다', async () => {
+  const all = [
+    msg('1', { reply_count: 2 }),
+    msg('2', { thread_ts: '1' }),
+    msg('3', { thread_ts: '1' }),
+  ];
+  const { client } = fakeClient({ replies: () => ({ messages: all }) });
+  const r = await createConversationReader(client, 'UME').read('C1', '1');
+  assert.deepEqual(r.map((m) => [m.ts, m.is_root, m.thread_ts]), [
+    ['1', true, '1'],
+    ['2', false, '1'],
+    ['3', false, '1'],
+  ]);
+  assert.equal(r[0].reply_count, 2);
+  assert.equal(r[1].reply_count, undefined);
+});
+
+test('read: DM에는 스레드 필드가 없다', async () => {
+  const { client } = fakeClient({ history: () => ({ messages: [msg('2'), msg('1')] }) });
+  const r = await createConversationReader(client, 'UME').read('D1', null);
+  assert.equal(r[0].is_root, undefined);
+  assert.equal(r[0].thread_ts, undefined);
+});
+
 test('capMessages: DM은 루트 없이 마지막 N개만 원문', () => {
   const msgs = [{ ts: '1', text: 'y'.repeat(12) }, { ts: '2', text: 'y'.repeat(12) }];
   assert.deepEqual(capMessages(msgs, { max: 10, keepTail: 1 }).map((m) => m.text), ['y'.repeat(10) + ' …(2자 생략)', 'y'.repeat(12)]);

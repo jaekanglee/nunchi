@@ -24,6 +24,7 @@ export type Watch = {
   participants: string | null; // 참여자 이름 JSON 배열
   pinned_name: string | null; // 내가 직접 고정한 이름. 있으면 LLM 주제보다 우선한다
   archived_at: number | null; // 보관한 시각. 있으면 목록에서 빠지고 감시도 안 한다
+  reply_count: number | null; // 스레드 본문의 답글 수 (Slack reply_count). DM·미확인 시 null
 };
 // edit_mark: 요약 시점의 max(basis_ts, 읽은 메시지 edited.ts). 이전 버전 행은 null
 export type Summary = { id: number; key: string; basis_ts: string; body: string; created_at: number; edit_mark: string | null } & CostColumns;
@@ -125,6 +126,7 @@ export function openStore(file: string) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE watches ADD COLUMN ${col} TEXT`);
   }
   if (!cols.includes('archived_at')) db.exec('ALTER TABLE watches ADD COLUMN archived_at INTEGER');
+  if (!cols.includes('reply_count')) db.exec('ALTER TABLE watches ADD COLUMN reply_count INTEGER');
   const draftCols = (db.prepare('PRAGMA table_info(drafts)').all() as { name: string }[]).map((c) => c.name);
   if (!draftCols.includes('hold_reason')) db.exec('ALTER TABLE drafts ADD COLUMN hold_reason TEXT');
   const summaryCols = (db.prepare('PRAGMA table_info(summaries)').all() as { name: string }[]).map((c) => c.name);
@@ -227,6 +229,9 @@ export function openStore(file: string) {
       db.prepare(
         'UPDATE watches SET last_ts = ?, last_name = ?, last_text = ? WHERE key = ? AND (last_ts IS NULL OR CAST(last_ts AS REAL) <= CAST(? AS REAL))',
       ).run(ts, name, text, key, ts);
+    },
+    setReplyCount(key: string, count: number) {
+      db.prepare('UPDATE watches SET reply_count = ? WHERE key = ?').run(count, key);
     },
     setWatchLlm(key: string, model: string | null, effort: string | null) {
       db.prepare('UPDATE watches SET model = ?, effort = ? WHERE key = ?').run(model, effort, key);

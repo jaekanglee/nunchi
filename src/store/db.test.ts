@@ -216,9 +216,14 @@ test('이전 스키마 DB를 열면 새 컬럼이 추가되고 기존 행은 보
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, basis_ts TEXT NOT NULL,
       body TEXT NOT NULL, created_at INTEGER NOT NULL
     );
+    CREATE TABLE watches (
+      key TEXT PRIMARY KEY, channel TEXT NOT NULL, root_ts TEXT, source TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'on', last_activity_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+    );
     INSERT INTO drafts (key, channel, root_ts, basis_ts, category, risk, confidence, reason, draft_text, status, created_at)
       VALUES ('C1:1', 'C1', '1', '2', '일반', 1, 0.5, 'r', 'old', 'sent', 1);
     INSERT INTO summaries (key, basis_ts, body, created_at) VALUES ('C1:1', '2', '{}', 1);
+    INSERT INTO watches (key, channel, root_ts, source, last_activity_at, created_at) VALUES ('C1:1', 'C1', '1', 'mention', 1, 1);
   `);
   old.close();
 

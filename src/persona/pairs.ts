@@ -7,7 +7,7 @@ export type SearchMatch = {
   channel: { id: string; is_channel?: boolean; is_private?: boolean; is_im?: boolean; is_mpim?: boolean };
 };
 
-export type SlackMessage = { ts: string; user?: string; text?: string; bot_id?: string; subtype?: string };
+export type SlackMessage = { ts: string; user?: string; text?: string; bot_id?: string; subtype?: string; thread_ts?: string; reply_count?: number };
 
 export type Pair = {
   channel: string;

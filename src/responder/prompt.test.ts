@@ -31,6 +31,22 @@ test('프롬프트: 내 발화는 [나]로, Slack 데이터는 태그로 감싼�
   assert.match(context, /STYLE/);
 });
 
+test('스레드 메시지에는 본문·댓글 표식을 붙이고, 필드 없는 메시지는 기존 형식 그대로', () => {
+  const persona: Persona = { styleGuide: 'STYLE', relationships: [], pairs: [] };
+  const { conversation } = buildPrompt(
+    [
+      { ts: '1', user: 'UA', name: '서연', text: '본문', is_root: true, thread_ts: '1' },
+      { ts: '2', user: 'UME', name: '민수', text: '답글', is_root: false, thread_ts: '1' },
+      { ts: '3', user: 'UA', name: '서연', text: '표식 없음' },
+    ],
+    persona,
+    'UME',
+  );
+  assert.match(conversation, /\[본문\] \[서연\] 본문/);
+  assert.match(conversation, /\[댓글\] \[나\] 답글/);
+  assert.match(conversation, /\n\[서연\] 표식 없음/);
+});
+
 test('같은 상대의 댓글이 늘어도 context는 그대로 (프롬프트 캐시 유지)', () => {
   const persona: Persona = { styleGuide: 'STYLE', relationships: [], pairs: [pair('UA', 'a1')] };
   const t1 = [{ ts: '1', user: 'UA', name: '서연', text: '질문' }];
