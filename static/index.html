@@ -406,6 +406,7 @@
   <header class="topbar">
     <div class="brand"><img src="../assets/icon.png" alt="" />Nunchi</div>
     <span class="status" id="statusPill"></span>
+    <button id="reconnect" class="btn" hidden title="Slack 연결이 끝나지 않을 때 새로 연결합니다. 새 연결이 붙으면 이전 연결은 끊습니다">Slack 다시 연결</button>
     <button id="work" class="btn"></button>
     <label class="ctl" title="끄면 새 메시지 알림·목록은 그대로 받고, AI가 판단·초안·자동 전송을 하지 않습니다. 직접 요청한 초안·요약은 됩니다">AI 판단 <select id="aiJudge"><option value="on">켬</option><option value="off">끔</option></select></label>
     <label class="ctl">감지 <select id="autoDetect"><option value="on">멘션·DM 자동</option><option value="off">링크만</option></select></label>
@@ -587,6 +588,7 @@
         <label class="field"><span class="hint">App-Level Token</span><input id="appToken" type="password" placeholder="xapp-…" autocomplete="off" /></label>
         <div class="row"><button id="saveTokens" class="btn primary">확인하고 저장</button><span id="tokenResult" class="result"></span></div>
         <div id="scopeWarn" class="result err" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:10px"><button id="reconnectSlack" class="btn">Slack 다시 연결</button><span class="hint">메시지가 안 들어오거나 연결이 끝나지 않을 때 누릅니다. 새 연결이 붙으면 이전 연결은 끊습니다</span></div>
         <div class="hint" style="margin-top:6px">토큰은 OS 보안 저장소(macOS 키체인 · Windows DPAPI · Linux 키링)로 암호화해 이 컴퓨터에만 저장합니다.</div>
       </div>
 
@@ -1429,6 +1431,13 @@
       $('statusPill').classList.toggle('paused', off);
       $('work').textContent = off ? (backlog ? `출근 · ${backlog}` : '출근') : '퇴근';
       $('work').title = off ? '밀린 대화마다 초안(승인 대기)과 요약을 만듭니다' : '판단·초안·자동 전송을 멈춥니다. 메시지는 목록에 쌓입니다';
+      // Slack에 붙지 않았으면 근무 상태 대신 연결 상태를 보여주고, 다시 연결 버튼을 꺼낸다
+      const slackDown = state.slack !== 'connected';
+      $('reconnect').hidden = !slackDown;
+      if (slackDown) {
+        $('statusPill').textContent = state.slack === 'connecting' ? 'Slack 연결 중' : 'Slack 끊김';
+        $('statusPill').classList.add('paused');
+      }
     }
 
     // state:changed가 몰려 와도 한 번에 하나씩만 그린다. 그리는 동안 온 알림은 끝난 뒤 한 번으로 합친다
@@ -1489,6 +1498,15 @@
     makeResizer($('sideDivider'), '--side-w', 340, 240, (x) => x, () => Math.min(560, window.innerWidth - 520));
     let inboxCollapsed = false;
     $('inboxToggle').onclick = () => { inboxCollapsed = !inboxCollapsed; $('inboxSec').classList.toggle('collapsed', inboxCollapsed); };
+    // 새 연결도 멈출 수 있어서 버튼을 잠그지 않는다. 연결 중에 또 누르면 새 시도가 이기고, 멈춰 있던 시도는 나중에 붙어도 버린다
+    const reconnectSlack = async () => {
+      toast('Slack에 다시 연결합니다');
+      try { await api.reconnectSlack(); toast('Slack에 연결했습니다'); }
+      catch (err) { toast(`Slack 연결 실패: ${errText(err)}`, 'err'); }
+      finally { refresh(); }
+    };
+    $('reconnect').onclick = reconnectSlack;
+    $('reconnectSlack').onclick = reconnectSlack;
     $('aiJudge').onchange = async (e) => {
       try {
         await api.setSetting('aiJudge', e.target.value);

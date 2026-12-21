@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('nunchi', {
   platform: process.platform,
   getState: () => ipcRenderer.invoke('state:get'),
   setSetting: (key: string, value: string) => ipcRenderer.invoke('settings:set', key, value),
+  reconnectSlack: () => ipcRenderer.invoke('slack:reconnect'),
   loadCatalog: (agentId: string) => ipcRenderer.invoke('agent:loadCatalog', agentId),
   setWatchMode: (key: string, mode: string) => ipcRenderer.invoke('watch:setMode', key, mode),
   setWatchLlm: (key: string, model: string | null, effort: string | null) => ipcRenderer.invoke('watch:setLlm', key, model, effort),

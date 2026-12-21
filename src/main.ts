@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { startGateway } from './slack/gateway.js';
+import { createConnector } from './slack/connector.js';
 import { createConversationReader } from './slack/conversation.js';
 import { hasPersona, loadMyScope, loadPersona } from './responder/draft.js';
 import { badgeCount, openStore, type WatchMode } from './store/db.js';
@@ -81,6 +82,23 @@ async function boot() {
   let scopes: string[] = [];
   let engine: ReturnType<typeof createEngine> | undefined;
   let reader: ReturnType<typeof createConversationReader> | undefined;
+  // 연결은 닿지 않는 서버 주소에 걸리면 끝나지 않는다. 그때는 화면의 "Slack 다시 연결"로 새로 시도한다
+  const connector = createConnector(
+    (isLive) => {
+      const tokens = loadTokens();
+      if (!tokens) throw new Error('Slack 토큰이 없습니다');
+      return startGateway({
+        userToken: tokens.userToken,
+        appToken: tokens.appToken,
+        onMessage: (e) => {
+          if (!isLive()) return; // 지금 쓰는 연결이 아니면 버린다 (같은 메시지 두 번 처리 방지)
+          void engine?.handleEvent(e).catch((err) => console.error('[engine] 이벤트 처리 실패', err));
+        },
+      });
+    },
+    (g) => g.app.stop(),
+  );
+
   const ready = () => {
     if (!engine) throw new Error('Slack 연결 중입니다');
     return engine;
@@ -102,6 +120,7 @@ async function boot() {
     watches: store.listWatches(),
     channelNotes: store.listChannelNotes(), // 채널 ID → 채널 코멘트
     timers: engine?.timers() ?? { judge: {}, running: [], send: {} },
+    slack: connector.connecting ? 'connecting' : engine ? 'connected' : 'off', // 화면의 연결 상태·다시 연결 버튼용
   }));
   // AI 실행 방식을 고를 때 그 CLI의 모델 목록을 다시 읽는다 (목록이 고정인 provider는 그대로)
   ipcMain.handle('agent:loadCatalog', async (_ev, id: string) => {
@@ -270,6 +289,7 @@ async function boot() {
     await analyzePersona(log, store.getSetting('agent', 'claude'));
   });
   ipcMain.handle('setup:start', () => start());
+  ipcMain.handle('slack:reconnect', () => connect());
   ipcMain.handle('setup:manifest', (_ev, o: ManifestOptions) => {
     const m = buildManifest(o);
     return { yaml: toYaml(m), url: createAppUrl(m) };
@@ -505,15 +525,23 @@ async function boot() {
   // 토큰과 말투 데이터가 준비돼야 Slack에 연결한다. 없으면 화면이 설정 단계를 보여준다
   async function start() {
     if (engine) return;
-    const tokens = loadTokens();
-    if (!tokens) throw new Error('Slack 토큰이 없습니다');
+    await connect();
+  }
+
+  // 엔진이 이미 있으면 연결만 바꾸고 엔진(판단 예약 등)은 그대로 둔다
+  async function connect() {
+    if (!loadTokens()) throw new Error('Slack 토큰이 없습니다');
     if (!hasPersona()) throw new Error('말투 학습을 먼저 하세요');
+    onChange();
+    let gateway;
+    try {
+      gateway = await connector.connect();
+    } finally {
+      onChange();
+    }
+    if (!gateway) return; // 더 나중에 누른 다시 연결이 이겼다
+    if (engine) return console.log(`Slack 다시 연결됨 (me=${gateway.myUserId})`);
     const persona = loadPersona();
-    const gateway = await startGateway({
-      userToken: tokens.userToken,
-      appToken: tokens.appToken,
-      onMessage: (e) => void engine?.handleEvent(e).catch((err) => console.error("[engine] 이벤트 처리 실패", err)),
-    });
     myUserId = gateway.myUserId;
     teamUrl = gateway.teamUrl;
     teamId = gateway.teamId;
