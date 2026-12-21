@@ -87,7 +87,8 @@ test('brandElectronApp: Finder·Dock이 보는 표시 이름이 바뀐다', onMa
 
   brandElectronApp(app, '눈치');
 
-  assert.equal(displayName(), '눈치');
+  // 이 macOS에서는 번들 표시명에 .app이 붙어 돌아온다
+  assert.equal(displayName().replace(/\.app$/, ''), '눈치');
 });
 
 test('brandElectronApp: 번들이 없으면 던지지 않고 false', () => {

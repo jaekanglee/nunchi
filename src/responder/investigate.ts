@@ -1,6 +1,6 @@
 // 코드 보고 다시 쓰기 1단계: 말투 없이 프로젝트 코드에서 사실과 근거만 찾는다. 답장은 2단계(draft.ts)가 쓴다.
 // 말투 데이터(약 1만 토큰)를 빼서 도구 턴마다 다시 읽히지 않게 하고, 결과를 구조화해 앱이 검증·저장한다
-import { runClaude, type ClaudeResult, type Llm } from '../llm/claude.js';
+import type { AgentResult, AgentRunner, Llm } from '../llm/agent.js';
 import type { Fact, Head } from './codefacts.js';
 import type { ThreadMessage } from './prompt.js';
 
@@ -52,7 +52,7 @@ function schema(dirs: string[]) {
   };
 }
 
-export async function investigate(thread: ThreadMessage[], myUserId: string, heads: Head[], notesDir: string, llm?: Llm, run = runClaude): Promise<ClaudeResult<Findings>> {
+export async function investigate(thread: ThreadMessage[], myUserId: string, heads: Head[], notesDir: string, runner: AgentRunner, llm?: Llm): Promise<AgentResult<Findings>> {
   const dirs = heads.map((h) => h.dir);
   const prompt = [
     '# 프로젝트 폴더 (지금 체크아웃된 브랜치@커밋)',
@@ -68,5 +68,5 @@ export async function investigate(thread: ThreadMessage[], myUserId: string, hea
     '',
     '마지막 메시지의 질문에 답하는 데 필요한 사실을 코드에서 확인해라.',
   ].join('\n');
-  return run<Findings>({ system: SYSTEM, prompt, schema: schema(dirs), llm, dirs: [...dirs, notesDir] });
+  return runner.run<Findings>({ system: SYSTEM, prompt, schema: schema(dirs), llm, dirs: [...dirs, notesDir] });
 }

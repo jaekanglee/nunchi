@@ -1,8 +1,9 @@
-// Claude Code CLI(`claude -p`)를 LLM 엔진으로 호출한다. 로그인된 Claude Code 계정을 그대로 쓴다.
-import { spawn } from 'node:child_process';
+// Claude Code CLI(`claude -p`) 구현체. 로그인된 Claude Code 계정을 그대로 쓴다.
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AgentProvider, AgentRequest, AgentResult, AgentRunner, Usage } from './agent.js';
 
 export const CLAUDE_MISSING =
   process.platform === 'win32'
@@ -11,23 +12,7 @@ export const CLAUDE_MISSING =
 
 export const MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'] as const;
 export const EFFORTS = ['low', 'medium', 'high'] as const;
-export type Llm = { model: string; effort: string };
-
-export const DEFAULT_LLM: Llm = { model: 'claude-sonnet-5-5', effort: 'medium' };
-
-// 대화별 설정이 있으면 그것, 없으면 전역 기본값
-export function resolveLlm(override: { model: string | null; effort: string | null } | undefined, global: Llm): Llm {
-  return { model: override?.model ?? global.model, effort: override?.effort ?? global.effort };
-}
-
-export type ClaudeOptions = {
-  system: string;
-  prompt: string;
-  schema: object;
-  llm?: Partial<Llm>;
-  timeoutMs?: number; // 이 시간 안에 안 끝나면 claude를 죽이고 실패로 본다
-  dirs?: string[]; // 코드를 읽을 프로젝트 폴더. 주면 이 폴더만 읽기 도구로 연다
-};
+export const DEFAULT_LLM = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 // 판단·초안·요약은 보통 20~40초. claude가 멈춰도 프로세스(수백 MB)와 대화 처리 상태가 영원히 남지 않게 끊는다
 const TIMEOUT_MS = 5 * 60_000;
@@ -35,17 +20,6 @@ const TIMEOUT_MS = 5 * 60_000;
 // 코드를 읽을 때도 비밀값이 들어 있기 쉬운 파일은 막는다. //는 절대 경로 기준이라 어느 폴더에 있든 걸린다.
 // 실측: Read는 거부되고 Grep 결과에서도 빠진다
 const SECRET_FILES = ['.env*', '*.pem', '*.key', '*.p8', '*.p12', '*.jks', '*.keystore', 'id_rsa*', 'id_ed25519*', 'local.properties', '.git/config'];
-
-// 없는 필드는 null로 둔다(DB에도 NULL로 저장)
-export type Usage = {
-  input: number | null;
-  output: number | null;
-  cacheRead: number | null;
-  cacheCreation: number | null;
-  thinking: number | null;
-};
-
-export type ClaudeResult<T> = { output: T; costUsd: number; usage: Usage };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -76,7 +50,7 @@ export function parseUsage(res: unknown): Usage {
   };
 }
 
-export function runClaude<T>(opts: ClaudeOptions): Promise<ClaudeResult<T>> {
+function runClaudeOnce<T>(opts: AgentRequest): Promise<AgentResult<T>> {
   // system 프롬프트(말투 가이드 포함)는 길어질 수 있어 파일로 넘긴다. Windows 명령줄 길이 제한(약 32K자) 대비
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nunchi-'));
   const systemFile = path.join(dir, 'system.txt');
@@ -143,3 +117,30 @@ export function runClaude<T>(opts: ClaudeOptions): Promise<ClaudeResult<T>> {
     child.stdin.end(opts.prompt);
   });
 }
+
+export const ClaudeProvider: AgentProvider = {
+  id: 'claude',
+  models: MODELS,
+  efforts: EFFORTS,
+  defaultLlm: DEFAULT_LLM,
+  concurrency: 2, // claude -p 하나가 수백 MB를 쓴다 (실측 약 260MB)
+  missingMessage: CLAUDE_MISSING,
+  check() {
+    // LLM은 이 컴퓨터에 로그인된 Claude Code(`claude -p`)를 쓴다
+    return new Promise((resolve) => {
+      execFile('claude', ['auth', 'status'], (err, stdout) => {
+        if (err && !stdout) return resolve({ ok: false, detail: CLAUDE_MISSING });
+        try {
+          const s = JSON.parse(stdout);
+          resolve(s.loggedIn ? { ok: true, detail: `${s.authMethod ?? ''} 로그인됨` } : { ok: false, detail: '로그인 필요: 터미널에서 claude 실행 후 /login' });
+        } catch {
+          resolve({ ok: false, detail: stdout.trim() || String(err) });
+        }
+      });
+    });
+  },
+  createRunner(): AgentRunner {
+    return { provider: ClaudeProvider, run: <T>(req: AgentRequest) => runClaudeOnce<T>(req) };
+  },
+};
+

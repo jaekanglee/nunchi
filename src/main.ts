@@ -7,13 +7,13 @@ import { createConversationReader } from './slack/conversation.js';
 import { hasPersona, loadMyScope, loadPersona } from './responder/draft.js';
 import { badgeCount, openStore, type WatchMode } from './store/db.js';
 import { createEngine } from './engine.js';
-import { EFFORTS, MODELS } from './llm/claude.js';
+import { providerById, PROVIDERS } from './llm/providers.js';
 import { RISK_PRESETS, SETTINGS, parseDirs, parseGroups, parseKeywordMap, validateSetting } from './ctl/settings.js';
 import { cachedProjects } from './projects.js';
 import { crossedTime } from './workClock.js';
 import { AUTO_ELIGIBLE } from './responder/policy.js';
 import { DB_PATH, NOTES_DIR, migrateLegacyData } from './paths.js';
-import { checkClaude, loadTokens, saveTokens, verifyTokens, type Tokens } from './setup.js';
+import { loadTokens, saveTokens, verifyTokens, type Tokens } from './setup.js';
 import { collectPersona } from './persona/collect.js';
 import { analyzePersona } from './persona/analyze.js';
 import { inline, toBlocks } from './slack/mrkdwn.js';
@@ -90,8 +90,9 @@ async function boot() {
     scopes, // 토큰에 붙은 권한. 파일 첨부·리액션 버튼을 켤지 정한다
     emojiPanel: app.isEmojiPanelSupported(),
     settings: Object.fromEntries(Object.entries(SETTINGS).map(([k, def]) => [k, store.getSetting(k, def.fallback)])),
-    models: MODELS,
-    efforts: EFFORTS,
+    models: providerById(store.getSetting('agent', 'claude')).models,
+    efforts: providerById(store.getSetting('agent', 'claude')).efforts,
+    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { models: p.models, efforts: p.efforts, labels: p.labels ?? {}, defaultLlm: p.defaultLlm }])),
     autoEligible: AUTO_ELIGIBLE,
     riskPresets: RISK_PRESETS,
     autoScope: loadMyScope(), // 말투 분석이 뽑은 담당 업무 (설정 화면 안내용)
@@ -101,8 +102,13 @@ async function boot() {
     watches: store.listWatches(),
     timers: engine?.timers() ?? { judge: {}, running: [], send: {} },
   }));
+  // AI 실행 방식을 고를 때 그 CLI의 모델 목록을 다시 읽는다 (목록이 고정인 provider는 그대로)
+  ipcMain.handle('agent:loadCatalog', async (_ev, id: string) => {
+    await PROVIDERS[id]?.loadCatalog?.();
+  });
   ipcMain.handle('settings:set', (_ev, key: string, value: string) => {
-    const err = validateSetting(key, value);
+    const agentId = key === 'agent' ? value : store.getSetting('agent', 'claude');
+    const err = validateSetting(key, value, agentId);
     if (err) throw new Error(err);
     store.setSetting(key, value);
     onChange();
@@ -236,7 +242,8 @@ async function boot() {
 
   // 첫 실행 설정
   ipcMain.handle('setup:status', async () => ({
-    claude: await checkClaude(),
+    claude: await PROVIDERS.claude.check(),
+    codex: await PROVIDERS.codex.check(),
     tokens: loadTokens() !== null,
     persona: hasPersona(),
     running: engine !== undefined,
@@ -251,7 +258,7 @@ async function boot() {
     const log = (line: string) => win.webContents.send('setup:log', line);
     await collectPersona(tokens.userToken, months, 1000, log);
     log('말투 분석 중… (1~3분)');
-    await analyzePersona(log);
+    await analyzePersona(log, store.getSetting('agent', 'claude'));
   });
   ipcMain.handle('setup:start', () => start());
   ipcMain.handle('setup:manifest', (_ev, o: ManifestOptions) => {
@@ -511,12 +518,17 @@ async function boot() {
       persona,
       notify,
       onChange,
+      // agent 설정으로 provider를 고른다. 기본값은 Claude
     });
 
     console.log(`Socket Mode 연결됨 (me=${myUserId})`);
     onChange();
   }
 
+  // 저장된 모델이 CLI 카탈로그에만 있는 모델일 수 있어, 엔진을 켜기 전에 고른 provider의 목록을 읽어 둔다
+  await providerById(store.getSetting('agent', 'claude'))
+    .loadCatalog?.()
+    .catch((err) => console.error('[agent] 모델 목록 읽기 실패, 기본 목록을 씁니다', err));
   if (loadTokens() && hasPersona()) await start();
 }
 

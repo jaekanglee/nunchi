@@ -41,7 +41,8 @@ function resolveWatchKey(ref: string): string {
 }
 
 function set(key: string, value: string) {
-  const err = validateSetting(key, value);
+  const agentId = key === 'agent' ? value : store.getSetting('agent', 'claude');
+  const err = validateSetting(key, value, agentId);
   if (err) throw new Error(err);
   store.setSetting(key, value);
   console.log(`${key} = ${value}`);

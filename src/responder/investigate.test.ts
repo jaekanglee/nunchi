@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ClaudeOptions, ClaudeResult } from '../llm/claude.js';
+import type { AgentRequest, AgentResult, AgentProvider } from '../llm/agent.js';
+import { ClaudeProvider } from '../llm/claude.js';
 import { investigate, type Findings } from './investigate.js';
 
 const heads = [
@@ -13,12 +14,12 @@ const thread = [
 ];
 
 test('investigate: 프로젝트 폴더와 노트 폴더를 읽기 도구로 열고, 근거 폴더는 프로젝트 폴더로만 제한한다', async () => {
-  let got: ClaudeOptions | undefined;
-  const run = async <T>(o: ClaudeOptions): Promise<ClaudeResult<T>> => {
+  let got: AgentRequest | undefined;
+  const runner = { provider: ClaudeProvider, run: async <T>(o: AgentRequest): Promise<AgentResult<T>> => {
     got = o;
     return { output: { answerable: false, facts: [], unknowns: [], topic: 't' } as T, costUsd: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, thinking: null } };
-  };
-  const r = await investigate(thread, 'UME', heads, '/data/code-notes', { model: 'claude-sonnet-5-5', effort: 'medium' }, run);
+  } };
+  const r = await investigate(thread, 'UME', heads, '/data/code-notes', runner, { model: 'claude-sonnet-5-5', effort: 'medium' });
   assert.equal((r.output as Findings).topic, 't');
   assert.deepEqual(got!.dirs, ['/w/rider-app', '/w/server', '/data/code-notes']);
   const schema = got!.schema as { properties: { facts: { items: { properties: { folder: { enum: string[] } } } } } };

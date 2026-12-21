@@ -3,12 +3,10 @@
 // Linux에 키링이 없으면 암호화 없이 권한 600 파일로 저장하고 화면에 경고한다. 저장된 게 없으면 .env를 쓴다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { safeStorage } from 'electron';
 import { WebClient } from '@slack/web-api';
 import { DATA_DIR } from './paths.js';
 import { missingScopes } from './slack/manifest.js';
-import { CLAUDE_MISSING } from './llm/claude.js';
 
 export type Tokens = { userToken: string; appToken: string };
 
@@ -57,17 +55,3 @@ export async function verifyTokens(t: Tokens): Promise<{ user: string; team: str
   return { user: auth.user as string, team: auth.team as string, missingOptional: missing.optional };
 }
 
-// LLM은 이 컴퓨터에 로그인된 Claude Code(`claude -p`)를 쓴다
-export function checkClaude(): Promise<{ ok: boolean; detail: string }> {
-  return new Promise((resolve) => {
-    execFile('claude', ['auth', 'status'], (err, stdout) => {
-      if (err && !stdout) return resolve({ ok: false, detail: CLAUDE_MISSING });
-      try {
-        const s = JSON.parse(stdout);
-        resolve(s.loggedIn ? { ok: true, detail: `${s.authMethod ?? ''} 로그인됨` } : { ok: false, detail: '로그인 필요: 터미널에서 claude 실행 후 /login' });
-      } catch {
-        resolve({ ok: false, detail: stdout.trim() || String(err) });
-      }
-    });
-  });
-}

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { WebClient } from '@slack/web-api';
 import { createEngine } from './engine.js';
 import { openStore, type Store } from './store/db.js';
-import type { ClaudeResult } from './llm/claude.js';
+import type { AgentResult } from './llm/agent.js';
 import type { Judgment } from './responder/judge.js';
 import type { DraftResult, generateDraft } from './responder/draft.js';
 import type { Findings } from './responder/investigate.js';
@@ -32,11 +32,11 @@ function setup(onJudge: (store: Store) => void, needsMyReply: boolean) {
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: () => {},
     onChange: () => {},
-    judge: async (): Promise<ClaudeResult<Judgment>> => {
+    judge: async (): Promise<AgentResult<Judgment>> => {
       onJudge(store);
       return { output: { needs_my_reply: needsMyReply, reason: 'r', topic: 't' }, costUsd: 0.001, usage };
     },
-    draft: async (): Promise<ClaudeResult<DraftResult>> => {
+    draft: async (): Promise<AgentResult<DraftResult>> => {
       draftCalls++;
       throw new Error('호출되면 안 된다');
     },
@@ -81,7 +81,7 @@ function summarySetup(thread: { current: ThreadMessage[] }) {
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: () => {},
     onChange: () => {},
-    summarize: async (t, _me, _llm, prevBody): Promise<ClaudeResult<ConversationSummary>> => {
+    summarize: async (t, _me, _runner, _llm, prevBody): Promise<AgentResult<ConversationSummary>> => {
       calls.push({ thread: t.map((x) => x.ts), prevBody });
       const body = { topic: `요약${calls.length}`, headline: '', points: [], my_todos: [], waiting_on_me: false, waiting_reason: '', next_action: '' };
       return { output: body, costUsd: 0.002, usage };
@@ -134,7 +134,7 @@ test('담당 업무: 설정이 none이면 말투 분석 값, 설정하면 그 �
     persona: { styleGuide: 'S', relationships: [], pairs: [], myScope: '배송앱' },
     notify: () => {},
     onChange: () => {},
-    judge: async (_t, _p, _me, _llm, opts): Promise<ClaudeResult<Judgment>> => {
+    judge: async (_t, _p, _me, _llm, _runner, opts): Promise<AgentResult<Judgment>> => {
       seen.push(opts?.scope);
       return { output: { needs_my_reply: false, reason: 'r', topic: 't' }, costUsd: 0, usage };
     },
@@ -149,7 +149,7 @@ test('LLM 호출은 대화 여러 개가 한꺼번에 와도 종류와 상관없
   const store = openStore(':memory:');
   let active = 0;
   let max = 0;
-  const slow = async <T>(output: T): Promise<ClaudeResult<T>> => {
+  const slow = async <T>(output: T): Promise<AgentResult<T>> => {
     max = Math.max(max, ++active);
     await new Promise((r) => setTimeout(r, 20));
     active--;
@@ -181,7 +181,7 @@ function codeSetup() {
   fs.writeFileSync(path.join(proj, 'lib/push.dart'), 'a\nb\nc\n');
   const notesDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nunchi-notes-')), 'code-notes');
   const investigated: { dirs: string[]; notesDir: string; model?: string }[] = [];
-  const drafted: (Parameters<typeof generateDraft>[6])[] = [];
+  const drafted: (Parameters<typeof generateDraft>[7])[] = [];
   const client = { search: { messages: async () => ({ messages: { matches: [] } }) } } as unknown as WebClient;
   const engine = createEngine({
     client,
@@ -192,7 +192,7 @@ function codeSetup() {
     notify: () => {},
     onChange: () => {},
     notesDir,
-    investigate: async (_t, _me, heads, nd, llm): Promise<ClaudeResult<Findings>> => {
+    investigate: async (_t, _me, heads, nd, _runner, llm): Promise<AgentResult<Findings>> => {
       investigated.push({ dirs: heads.map((h) => h.dir), notesDir: nd, model: llm?.model });
       const facts = [
         { claim: '숨김 값이 true면 뺀다', folder: proj, evidence: [{ path: 'lib/push.dart', start: 1, end: 2 }] },
@@ -200,7 +200,7 @@ function codeSetup() {
       ];
       return { output: { answerable: true, facts, unknowns: ['서버 값'], topic: '푸시 필터' }, costUsd: 0.03, usage };
     },
-    draft: async (_t, _p, _me, _llm, _req, _scope, code): Promise<ClaudeResult<DraftResult>> => {
+    draft: async (_t, _p, _me, _runner, _llm, _req, _scope, code): Promise<AgentResult<DraftResult>> => {
       drafted.push(code);
       return { output: { needs_my_reply: true, category: '단순확인·리액션', risk: 5, needs_facts_i_dont_know: false, confidence: 0.9, reply: '네', reason: 'r', topic: 't' }, costUsd: 0, usage };
     },
@@ -281,11 +281,11 @@ test('내 지침: 설정하면 1차 판단과 초안에 넘긴다', async () => 
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: () => {},
     onChange: () => {},
-    judge: async (_t, _p, _me, _llm, opts): Promise<ClaudeResult<Judgment>> => {
+    judge: async (_t, _p, _me, _llm, _runner, opts): Promise<AgentResult<Judgment>> => {
       seen.push(`judge:${opts?.guide}`);
       return { output: { needs_my_reply: true, reason: 'r', topic: 't' }, costUsd: 0, usage };
     },
-    draft: async (_t, _p, _me, _llm, _req, mine): Promise<ClaudeResult<DraftResult>> => {
+    draft: async (_t, _p, _me, _runner, _llm, _req, mine): Promise<AgentResult<DraftResult>> => {
       seen.push(`draft:${mine?.guide}`);
       return { output: { needs_my_reply: false, category: '정보질문', risk: 10, needs_facts_i_dont_know: false, confidence: 0.9, reply: '', reason: 'r', topic: 't' }, costUsd: 0, usage };
     },
@@ -311,11 +311,11 @@ function liveSetup(thread: { current: ThreadMessage[] }, opts: { slowDraft?: boo
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: () => {},
     onChange: () => {},
-    judge: async (t): Promise<ClaudeResult<Judgment>> => {
+    judge: async (t): Promise<AgentResult<Judgment>> => {
       judged.push(t.map((m) => m.ts));
       return { output: { needs_my_reply: false, reason: 'r', topic: 't' }, costUsd: 0, usage };
     },
-    draft: async (t): Promise<ClaudeResult<DraftResult>> => {
+    draft: async (t): Promise<AgentResult<DraftResult>> => {
       drafted.push(t.map((m) => m.ts));
       if (opts.slowDraft && drafted.length === 1) await new Promise<void>((r) => (release = r));
       return { output: { needs_my_reply: false, category: '정보질문', risk: 10, needs_facts_i_dont_know: false, confidence: 0.9, reply: '', reason: 'r', topic: 't' }, costUsd: 0, usage };
@@ -417,7 +417,7 @@ test('내 프로젝트 키워드가 나온 채널 메시지는 감시에 올려 
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: () => {},
     onChange: () => {},
-    judge: async (_t, _p, _me, _llm, opts): Promise<ClaudeResult<Judgment>> => {
+    judge: async (_t, _p, _me, _llm, _runner, opts): Promise<AgentResult<Judgment>> => {
       seen.push(opts?.projects);
       return { output: { needs_my_reply: false, reason: 'r', topic: 't' }, costUsd: 0, usage };
     },
@@ -447,8 +447,8 @@ test('키워드로 감지한 대화는 나를 부른 게 아니라서, 자동 �
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: () => {},
     onChange: () => {},
-    judge: async (): Promise<ClaudeResult<Judgment>> => ({ output: { needs_my_reply: true, reason: 'r', topic: 't' }, costUsd: 0, usage }),
-    draft: async (): Promise<ClaudeResult<DraftResult>> => ({
+    judge: async (): Promise<AgentResult<Judgment>> => ({ output: { needs_my_reply: true, reason: 'r', topic: 't' }, costUsd: 0, usage }),
+    draft: async (): Promise<AgentResult<DraftResult>> => ({
       output: { needs_my_reply: true, category: '단순확인·리액션', risk: 5, needs_facts_i_dont_know: false, confidence: 0.95, reply: '넵', reason: 'r', topic: 't' },
       costUsd: 0,
       usage,
@@ -513,7 +513,7 @@ for (const [name, channel, channelType, label] of [['DM', 'D1', 'im', 'DM'], ['�
       persona: { styleGuide: 'S', relationships: [], pairs: [] },
       notify: () => {},
       onChange: () => {},
-      draft: async (): Promise<ClaudeResult<DraftResult>> => ({
+      draft: async (): Promise<AgentResult<DraftResult>> => ({
         output: { needs_my_reply: true, category: '인사/잡담', risk: 5, needs_facts_i_dont_know: false, confidence: 0.95, reply: '안녕하세요', reason: 'r', topic: 't' },
         costUsd: 0,
         usage,
@@ -550,12 +550,12 @@ test('출근: 밀린 대화(아직 판단 안 한 남의 말이 마지막)만 �
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: (title) => notified.push(title),
     onChange: () => {},
-    draft: async (): Promise<ClaudeResult<DraftResult>> => ({
+    draft: async (): Promise<AgentResult<DraftResult>> => ({
       output: { needs_my_reply: true, category: '인사/잡담', risk: 5, needs_facts_i_dont_know: false, confidence: 0.95, reply: '안녕하세요', reason: 'r', topic: 't' },
       costUsd: 0,
       usage,
     }),
-    summarize: async (t): Promise<ClaudeResult<ConversationSummary>> => {
+    summarize: async (t): Promise<AgentResult<ConversationSummary>> => {
       summarized.push(t[0].ts);
       return { output: { topic: 't', headline: '', points: [], my_todos: [], waiting_on_me: false, waiting_reason: '', next_action: '' }, costUsd: 0, usage };
     },
@@ -591,7 +591,7 @@ test('새 메시지 알림: 남이 보낸 감시 대화 메시지마다 알리�
     persona: { styleGuide: 'S', relationships: [], pairs: [] },
     notify: (title, body) => notified.push([title, body]),
     onChange: () => {},
-    judge: async (): Promise<ClaudeResult<Judgment>> => ({ output: { needs_my_reply: false, reason: 'r', topic: 't' }, costUsd: 0, usage }),
+    judge: async (): Promise<AgentResult<Judgment>> => ({ output: { needs_my_reply: false, reason: 'r', topic: 't' }, costUsd: 0, usage }),
   });
   await engine.handleEvent({ ...dm('1700000000.000100'), text: '<@UME> 잠깐 볼래요?' });
   assert.deepEqual(notified, [['서연 · DM', '@나 잠깐 볼래요?']]);

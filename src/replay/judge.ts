@@ -9,7 +9,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WebClient } from '@slack/web-api';
 import { DB_PATH } from '../paths.js';
-import { EFFORTS } from '../llm/claude.js';
+import { providerById } from '../llm/providers.js';
 import { parseGroups } from '../ctl/settings.js';
 import { createConversationReader, trimThread } from '../slack/conversation.js';
 import { judgeTurn } from '../responder/judge.js';
@@ -54,7 +54,7 @@ function report(result: ReplayResult, gate: string): number {
 async function replayRow(
   row: ReplayRow,
   arms: ReturnType<typeof parseArm>[],
-  ctx: { read: ReturnType<typeof createConversationReader>['read']; myUserId: string; judgeModel: string; myScope: string; persona: ReturnType<typeof loadPersona> },
+  ctx: { read: ReturnType<typeof createConversationReader>['read']; myUserId: string; judgeModel: string; agentId: string; myScope: string; persona: ReturnType<typeof loadPersona> },
 ): Promise<ResultRow> {
   const base: ResultRow = { id: row.id, key: row.key, label: row.label, unavailable: false, outcomes: {} };
   let thread;
@@ -71,7 +71,7 @@ async function replayRow(
     let outcome: ArmOutcome = { needs: null, costUsd: 0, usage: null };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const r = await judgeTurn(thread, ctx.persona, ctx.myUserId, { model: ctx.judgeModel, effort: arm.effort }, {
+        const r = await judgeTurn(thread, ctx.persona, ctx.myUserId, { model: ctx.judgeModel, effort: arm.effort }, providerById(ctx.agentId).createRunner(), {
           system: PROMPTS[arm.prompt],
           scope: usesMyScope(arm.prompt) ? ctx.myScope : undefined,
         });
@@ -101,7 +101,9 @@ async function main(): Promise<number> {
 
   const arms = (a.get('arms') ?? '').split(',').filter(Boolean).map(parseArm);
   if (!arms.some((x) => x.name === gate)) throw new Error('--gate arm은 --arms에 들어 있어야 합니다');
-  for (const arm of arms) if (!(EFFORTS as readonly string[]).includes(arm.effort)) throw new Error(`effort는 ${EFFORTS.join(', ')} 중 하나: ${arm.name}`);
+  const agentId = a.get('agent') ?? 'claude';
+  const efforts = providerById(agentId).efforts;
+  for (const arm of arms) if (!(efforts as readonly string[]).includes(arm.effort)) throw new Error(`effort는 ${efforts.join(', ')} 중 하나: ${arm.name}`);
   const out = a.get('out');
   if (!out) throw new Error('--out <json 경로>가 필요합니다');
   const persona = loadPersona();
@@ -121,7 +123,7 @@ async function main(): Promise<number> {
   const myUserId = (await client.auth.test()).user_id as string;
   const groups = parseGroups(setting('mentionGroups', 'none'));
   const { read } = createConversationReader(client, myUserId, () => groups);
-  const ctx = { read, myUserId, judgeModel: setting('judgeModel', 'claude-haiku-5-5'), myScope, persona };
+  const ctx = { read, myUserId, judgeModel: setting('judgeModel', 'claude-haiku-5-5'), agentId, myScope, persona };
   console.log(`judge 모델 ${ctx.judgeModel} · arms ${arms.map((x) => x.name).join(', ')} · myScope ${myScope}`);
 
   const rows: ResultRow[] = new Array(set.length);

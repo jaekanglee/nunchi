@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RISK_PRESETS, SETTINGS, parseDirs, parseGroups, parseKeywordMap, thresholdsFrom, validateSetting } from './settings.js';
+import { RISK_PRESETS, SETTINGS, parseDirs, parseGroups, parseKeywordMap, thresholdsFrom, validateSetting, validEffortsFor, validModelsFor } from './settings.js';
 import { DEFAULT_THRESHOLDS } from '../responder/policy.js';
 
 test('허용된 키·값만 통과', () => {
@@ -9,6 +9,21 @@ test('허용된 키·값만 통과', () => {
   assert.equal(validateSetting('model', 'claude-opus-5-5'), null);
   assert.match(validateSetting('sendMode', 'yolo')!, /쓸 수 없는 값/);
   assert.match(validateSetting('foo', 'on')!, /알 수 없는 설정/);
+});
+
+test('agent provider: claude/codex만, 모델·effort는 provider별로만 허용', () => {
+  assert.equal(SETTINGS.agent.fallback, 'claude');
+  assert.equal(validateSetting('agent', 'codex'), null);
+  assert.equal(validateSetting('agent', 'codex', 'codex'), null);
+  assert.match(validateSetting('agent', 'gpt')!, /쓸 수 없는 값/);
+  assert.deepEqual([...validModelsFor('codex')], ['gpt-6-astra', 'gpt-5.6-luna']);
+  assert.ok(validEffortsFor('codex').includes('xhigh'));
+  assert.equal(validateSetting('model', 'gpt-6-astra', 'codex'), null);
+  assert.match(validateSetting('model', 'claude-sonnet-5-5', 'codex')!, /쓸 수 없는 값/);
+  assert.match(validateSetting('model', 'gpt-6-astra', 'claude')!, /쓸 수 없는 값/);
+  assert.equal(validateSetting('judgeModel', 'off', 'codex'), null);
+  assert.equal(validateSetting('draftEffort', 'xhigh', 'codex'), null);
+  assert.match(validateSetting('draftEffort', 'xhigh', 'claude')!, /쓸 수 없는 값/);
 });
 
 test('그룹 멘션 설정: S로 시작하는 ID 목록 또는 none', () => {

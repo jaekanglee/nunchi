@@ -1,6 +1,21 @@
 // 원격 제어(ctl)와 앱이 함께 쓰는 설정 키와 허용 값
-import { EFFORTS, MODELS } from '../llm/claude.js';
+import { ClaudeProvider } from '../llm/claude.js';
+import { CodexProvider } from '../llm/codex.js';
+import { PROVIDER_IDS, providerById } from '../llm/providers.js';
 import { AUTO_ELIGIBLE, DEFAULT_THRESHOLDS, type Category, type Thresholds } from '../responder/policy.js';
+
+// provider를 바꾸면 모델·effort 허용 목록도 그 provider를 따라간다.
+// 설정에 저장된 옛 provider 값은 validateSetting이 막고, 읽는 쪽은 기본값으로 떨어뜨린다
+const MODELS = [...ClaudeProvider.models, ...CodexProvider.models];
+const EFFORTS = [...new Set([...ClaudeProvider.efforts, ...CodexProvider.efforts])];
+
+export function validModelsFor(agentId: string | undefined): readonly string[] {
+  return providerById(agentId).models;
+}
+
+export function validEffortsFor(agentId: string | undefined): readonly string[] {
+  return providerById(agentId).efforts;
+}
 
 // range: 정수 [최소, 최대], unit은 오류 메시지용. list: 쉼표로 여러 개 고르는 값 (없으면 none). check: 정규식으로 못 거르는 값 (JSON 등)
 type SettingDef = {
@@ -23,6 +38,7 @@ export const SETTINGS: Record<string, SettingDef> = {
   autoDetect: { values: ['on', 'off'], fallback: 'on', desc: '자동 감지 (off면 링크로 등록한 대화만)' },
   notifySound: { values: ['on', 'off'], fallback: 'on', desc: '새 메시지 알림 소리 (off면 무음)' },
   sendMode: { values: ['draft', 'auto'], fallback: 'draft', desc: '전송 방식' },
+  agent: { values: PROVIDER_IDS, fallback: 'claude', desc: 'LLM 실행 방식 (claude: Claude Code CLI, codex: Codex CLI)' },
   model: { values: MODELS, fallback: 'claude-sonnet-5-5', desc: '기본 모델' },
   draftEffort: { values: EFFORTS, fallback: 'medium', desc: '초안 effort' },
   summaryEffort: { values: EFFORTS, fallback: 'low', desc: '요약 effort' },
@@ -96,9 +112,19 @@ export function parseDirs(value: string): string[] {
   return value === 'none' ? [] : value.split('\n');
 }
 
-export function validateSetting(key: string, value: string): string | null {
+// agentId를 주면 모델·effort 값은 그 provider의 목록으로만 허용한다 (설정 저장·ctl 검증용)
+export function validateSetting(key: string, value: string, agentId?: string): string | null {
   const def = SETTINGS[key];
   if (!def) return `알 수 없는 설정: ${key} (가능: ${Object.keys(SETTINGS).join(', ')})`;
+  // provider를 알면 그 provider의 지금 목록(CLI에서 읽어 온 것 포함)으로만 본다. 고정 목록(def.values)은 쓰지 않는다
+  if (agentId !== undefined && (key === 'model' || key === 'judgeModel' || key === 'codeModel')) {
+    const allowed = key === 'judgeModel' ? [...validModelsFor(agentId), 'off'] : validModelsFor(agentId);
+    return allowed.includes(value) ? null : `${key}에 쓸 수 없는 값: ${value} (가능: ${allowed.join(', ')})`;
+  }
+  if (agentId !== undefined && (key === 'draftEffort' || key === 'summaryEffort')) {
+    const allowed = validEffortsFor(agentId);
+    return allowed.includes(value) ? null : `${key}에 쓸 수 없는 값: ${value} (가능: ${allowed.join(', ')})`;
+  }
   if (def.values && !def.values.includes(value)) return `${key}에 쓸 수 없는 값: ${value} (가능: ${def.values.join(', ')})`;
   if (def.list && value !== 'none' && !value.split(',').every((v) => def.list!.includes(v)))
     return `${key}에 쓸 수 없는 값: ${value} (가능: ${def.list.join(', ')}, 또는 none)`;

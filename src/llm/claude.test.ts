@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveLlm } from './claude.js';
+import { resolveLlm } from './agent.js';
 
 const global = { model: 'claude-sonnet-5-5', effort: 'medium' };
 
@@ -37,7 +37,9 @@ test('parseUsage: usage가 없으면 모두 null', () => {
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runClaude } from './claude.js';
+import { ClaudeProvider } from './claude.js';
+
+const runClaude = <T>(opts: Parameters<ReturnType<typeof ClaudeProvider.createRunner>['run']>[0]) => ClaudeProvider.createRunner().run<T>(opts);
 
 // PATH 맨 앞에 가짜 claude를 둔다. FAKE_CLAUDE 값으로 동작을 고른다
 function fakeClaude(t: { after: (fn: () => void) => void }) {
@@ -74,13 +76,13 @@ if (process.env.FAKE_CLAUDE === 'args') {
 const opts = { system: 's', prompt: 'p', schema: {} };
 const skip = process.platform === 'win32'; // 가짜 claude가 shebang 스크립트라 Windows에서는 건너뛴다
 
-test('runClaude: 출력이 JSON이 아니면 reject한다 (멈추지 않는다)', { skip }, async (t) => {
+test('ClaudeProvider Runner: 출력이 JSON이 아니면 reject한다 (멈추지 않는다)', { skip }, async (t) => {
   fakeClaude(t);
   process.env.FAKE_CLAUDE = 'garbage';
   await assert.rejects(runClaude(opts), /JSON/);
 });
 
-test('runClaude: 제한 시간 안에 안 끝나면 프로세스를 죽이고 reject한다', { skip }, async (t) => {
+test('ClaudeProvider Runner: 제한 시간 안에 안 끝나면 프로세스를 죽이고 reject한다', { skip }, async (t) => {
   const fake = fakeClaude(t);
   process.env.FAKE_CLAUDE = 'hang';
   await assert.rejects(runClaude({ ...opts, timeoutMs: 500 }), /제한 시간/);
@@ -89,7 +91,7 @@ test('runClaude: 제한 시간 안에 안 끝나면 프로세스를 죽이고 re
 
 const after = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1];
 
-test('runClaude: 폴더를 주지 않으면 도구를 모두 끈다', { skip }, async (t) => {
+test('ClaudeProvider Runner: 폴더를 주지 않으면 도구를 모두 끈다', { skip }, async (t) => {
   const fake = fakeClaude(t);
   process.env.FAKE_CLAUDE = 'args';
   await runClaude(opts);
@@ -98,7 +100,7 @@ test('runClaude: 폴더를 주지 않으면 도구를 모두 끈다', { skip }, 
   assert.equal(argv.includes('--add-dir'), false);
 });
 
-test('runClaude: 폴더를 주면 그 폴더만 읽기 도구로 열고 비밀 파일은 막는다', { skip }, async (t) => {
+test('ClaudeProvider Runner: 폴더를 주면 그 폴더만 읽기 도구로 열고 비밀 파일은 막는다', { skip }, async (t) => {
   const fake = fakeClaude(t);
   process.env.FAKE_CLAUDE = 'args';
   await runClaude({ ...opts, dirs: ['/work/rider-app', '/work/my server'] });
@@ -109,5 +111,5 @@ test('runClaude: 폴더를 주면 그 폴더만 읽기 도구로 열고 비밀 �
   assert.ok(argv.includes('Read(//**/.git/config)'));
   // 작업 폴더도 읽을 수 있어서 앱 폴더(.env에 Slack 토큰)가 아닌 빈 임시 폴더에서 띄운다
   assert.notEqual(cwd, process.cwd());
-  assert.match(path.basename(cwd), /^nunchi-/); // runClaude가 만들고 끝나면 지우는 임시 폴더
+  assert.match(path.basename(cwd), /^nunchi-/); // Runner가 만들고 끝나면 지우는 임시 폴더
 });

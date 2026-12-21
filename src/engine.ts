@@ -15,33 +15,33 @@ import type { Mine, Persona } from './responder/prompt.js';
 import { editMark, planSummary, summarizeConversation } from './summary/summarize.js';
 import type { ThreadMessage } from './responder/prompt.js';
 import type { CostFields, Store } from './store/db.js';
-import { resolveLlm, type Llm, type Usage } from './llm/claude.js';
-import { SETTINGS, parseDirs, parseGroups, parseKeywordMap, parseList, thresholdsFrom } from './ctl/settings.js';
+import { resolveLlm, type AgentRunner, type Llm, type Usage } from './llm/agent.js';
+import { providerById } from './llm/providers.js';
+import { SETTINGS, parseDirs, parseGroups, parseKeywordMap, parseList, thresholdsFrom, validEffortsFor, validModelsFor } from './ctl/settings.js';
 import { cachedProjects } from './projects.js';
 import { noticeText } from './notice.js';
 
 const SUMMARY_KEEP = 300; // 요약은 긴 스레드도 최근 300개까지 읽는다
-const LLM_CONCURRENCY = 2; // claude -p 하나가 수백 MB를 쓴다 (실측 약 260MB). 여러 대화가 한꺼번에 와도 이만큼만 띄운다
 
 // 동시에 max개까지만 실행하고 나머지는 온 순서대로 기다린다. 끝난 자리는 기다리던 다음 호출에 바로 넘긴다
 function limiter(max: number) {
   let active = 0;
   const waiting: (() => void)[] = [];
-  return <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => {
-      if (active < max) active++;
-      else await new Promise<void>((resolve) => waiting.push(resolve));
-      try {
-        return await fn(...args);
-      } finally {
-        const next = waiting.shift();
-        if (next) next();
-        else active--;
-      }
-    };
+  const run = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active < max) active++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await fn();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+  return run;
 }
 
-// runClaude 비용·토큰을 drafts·summaries 비용 컬럼 형태로 바꾼다
+// AgentRunner 비용·토큰을 drafts·summaries 비용 컬럼 형태로 바꾼다
 function costFields(r: { costUsd: number; usage: Usage }): CostFields {
   return {
     cost_usd: r.costUsd,
@@ -61,6 +61,8 @@ export type EngineDeps = {
   persona: Persona;
   notify: (title: string, body: string) => void;
   onChange: () => void;
+  // LLM 실행 포트. 기본값은 Claude CLI 구현체
+  agent?: AgentRunner;
   // 테스트에서 LLM 대신 넣는 대역
   judge?: typeof judgeTurn;
   draft?: typeof generateDraft;
@@ -84,23 +86,55 @@ const splitKey = (key: string) => {
 export function createEngine(deps: EngineDeps) {
   const { client, myUserId, store } = deps;
   const read = deps.readConversation.read;
-  // 판단·초안·요약이 claude 실행 자리를 함께 나눠 쓴다
-  const limit = limiter(LLM_CONCURRENCY);
-  const judge = limit(deps.judge ?? judgeTurn);
-  const draft = limit(deps.draft ?? generateDraft);
-  const summarizeLlm = limit(deps.summarize ?? summarizeConversation);
-  const investigateLlm = limit(deps.investigate ?? investigate);
+  // 판단·초안·요약이 LLM 실행 자리를 함께 나눠 쓴다. 상한은 실행 중인 provider가 정한다 (설정으로 바꾸면 다음 호출부터 적용)
+  const limiters = new Map<string, ReturnType<typeof limiter>>();
+  const limitFor = (providerId: string) => {
+    let l = limiters.get(providerId);
+    if (!l) limiters.set(providerId, (l = limiter(providerById(providerId).concurrency)));
+    return l;
+  };
+  const agentFor = (req: Parameters<AgentRunner['run']>[0]): AgentRunner =>
+    deps.agent ?? providerById(store.getSetting('agent', 'claude')).createRunner();
+  const limitedAgent: AgentRunner = {
+    provider: deps.agent?.provider ?? providerById(store.getSetting('agent', 'claude')),
+    run: <T>(req: Parameters<AgentRunner['run']>[0]) => {
+      const runner = agentFor(req);
+      return limitFor(runner.provider.id)(() => runner.run<T>(req));
+    },
+  };
+  const currentProviderId = () => (deps.agent?.provider.id ?? store.getSetting('agent', 'claude')) as string;
+  // 테스트 대역(judge/draft 등)은 limitedAgent를 거치지 않으므로 여기서만 상한을 건다.
+  // 실제 함수들은 limitedAgent 안에서 이미 상한을 적용하므로 이중으로 세지 않는다
+  const judge = (async (...a: Parameters<typeof judgeTurn>) => (deps.judge ? limitFor(currentProviderId())(() => deps.judge!(...a)) : judgeTurn(...a))) as typeof judgeTurn;
+  const draft = (async (...a: Parameters<typeof generateDraft>) => (deps.draft ? limitFor(currentProviderId())(() => deps.draft!(...a)) : generateDraft(...a))) as typeof generateDraft;
+  const summarizeLlm = (async (...a: Parameters<typeof summarizeConversation>) => (deps.summarize ? limitFor(currentProviderId())(() => deps.summarize!(...a)) : summarizeConversation(...a))) as typeof summarizeConversation;
+  const investigateLlm = (async (...a: Parameters<typeof investigate>) => (deps.investigate ? limitFor(currentProviderId())(() => deps.investigate!(...a)) : investigate(...a))) as typeof investigate;
   const notesDir = deps.notesDir ?? NOTES_DIR;
   // 판단·초안을 기다리는 동안 삭제·보관됐으면 결과를 버린다
   const gone = (key: string) => store.isBlocked(key) || !store.getWatch(key);
 
+  // provider를 바꿨는데 저장된 모델·effort가 새 provider 목록에 없으면 그 provider 기본값으로 떨어뜨린다
+  function providerDefaults(): { model: string; draftEffort: string; summaryEffort: string } {
+    const agentId = currentProviderId();
+    const model = store.getSetting('model', 'claude-sonnet-5-5');
+    const draftEffort = store.getSetting('draftEffort', 'medium');
+    const summaryEffort = store.getSetting('summaryEffort', 'low');
+    const p = providerById(agentId);
+    return {
+      model: validModelsFor(agentId).includes(model) ? model : p.defaultLlm.model,
+      draftEffort: validEffortsFor(agentId).includes(draftEffort) ? draftEffort : p.defaultLlm.effort,
+      summaryEffort: validEffortsFor(agentId).includes(summaryEffort) ? summaryEffort : p.defaultLlm.effort,
+    };
+  }
+
   // 전역 기본값(초안·요약별 effort) 위에 대화별 설정을 얹는다
   function llmFor(key: string, kind: 'draft' | 'summary'): Llm {
-    const global = {
-      model: store.getSetting('model', 'claude-sonnet-5-5'),
-      effort: kind === 'draft' ? store.getSetting('draftEffort', 'medium') : store.getSetting('summaryEffort', 'low'),
-    };
-    return resolveLlm(store.getWatch(key), global);
+    const d = providerDefaults();
+    const global = { model: d.model, effort: kind === 'draft' ? d.draftEffort : d.summaryEffort };
+    const w = store.getWatch(key);
+    const checkModel = (m: string | null) => (m && validModelsFor(currentProviderId()).includes(m) ? m : null);
+    const checkEffort = (e: string | null) => (e && validEffortsFor(currentProviderId()).includes(e) ? e : null);
+    return resolveLlm(w ? { model: checkModel(w.model), effort: checkEffort(w.effort) } : undefined, global);
   }
 
   // 대화를 읽을 때마다 목록용 제목·참여자·시작 시각·마지막 메시지를 갱신
@@ -245,11 +279,12 @@ export function createEngine(deps: EngineDeps) {
       }
       // 채널 스레드의 1차 판단은 싼 모델로. 내 차례일 때만 기본 모델이 다시 판단하고 초안을 쓴다.
       // DM은 제외: 잡담 맞장구도 답할 차례인데 Haiku는 "대화가 끝났다"로 보고 놓쳤다 (재생 검증 DM 9건 누락, 채널 0건)
-      const judgeModel = store.getSetting('judgeModel', 'claude-haiku-5-5');
+      const storedJudge = store.getSetting('judgeModel', 'claude-haiku-5-5');
+      const judgeModel = storedJudge === 'off' || validModelsFor(currentProviderId()).includes(storedJudge) ? storedJudge : 'off';
       const main = llmFor(key, 'draft');
       let judgeCost: number | null = null;
       if (rootTs !== null && judgeModel !== 'off' && judgeModel !== main.model) {
-        const judged = await judge(thread, deps.persona, myUserId, { model: judgeModel, effort: JUDGE_EFFORT }, mine());
+        const judged = await judge(thread, deps.persona, myUserId, { model: judgeModel, effort: JUDGE_EFFORT }, limitedAgent, mine());
         if (gone(key)) return;
         const j = judged.output;
         judgeCost = judged.costUsd;
@@ -258,7 +293,7 @@ export function createEngine(deps: EngineDeps) {
       }
 
       const code = codeFor(key, thread);
-      const drafted = await draft(thread, deps.persona, myUserId, main, undefined, mine(), code);
+      const drafted = await draft(thread, deps.persona, myUserId, limitedAgent, main, undefined, mine(), code);
       const result = drafted.output;
       if (gone(key)) return;
       const sendMode: SendMode = watch.mode === 'draft' ? 'draft' : (store.getSetting('sendMode', 'draft') as SendMode);
@@ -365,8 +400,8 @@ export function createEngine(deps: EngineDeps) {
     if (plan.kind === 'none') return; // 이전 요약 뒤 새 메시지 없음: LLM을 부르지 않는다
     const summarized =
       plan.kind === 'incremental'
-        ? await summarizeLlm(plan.newMessages, myUserId, llmFor(key, 'summary'), plan.prevBody)
-        : await summarizeLlm(thread, myUserId, llmFor(key, 'summary'));
+        ? await summarizeLlm(plan.newMessages, myUserId, limitedAgent, llmFor(key, 'summary'), plan.prevBody)
+        : await summarizeLlm(thread, myUserId, limitedAgent, llmFor(key, 'summary'));
     const summary = summarized.output;
     store.insertSummary(key, last.ts, summary, { edit_mark: editMark(thread, last.ts), ...costFields(summarized) });
     store.setWatchTopic(key, summary.topic);
@@ -394,7 +429,7 @@ export function createEngine(deps: EngineDeps) {
     const last = thread.at(-1);
     if (!last) throw new Error('대화에 메시지가 없습니다');
     const code = dirs ? await lookIntoCode(key, thread, dirs) : codeFor(key, thread);
-    const drafted = await draft(thread, deps.persona, myUserId, llmFor(key, 'draft'), hint, mine(), code);
+    const drafted = await draft(thread, deps.persona, myUserId, limitedAgent, llmFor(key, 'draft'), hint, mine(), code);
     const result = drafted.output;
     if (!result.reply) throw new Error('초안을 만들지 못했습니다');
     const t = thresholds();
@@ -419,7 +454,9 @@ export function createEngine(deps: EngineDeps) {
   async function lookIntoCode(key: string, thread: ThreadMessage[], dirs: string[]): Promise<CodeContext> {
     fs.mkdirSync(notesDir, { recursive: true });
     const heads = dirs.map(gitHead);
-    const found = await investigateLlm(thread, myUserId, heads, notesDir, { model: setting('codeModel'), effort: llmFor(key, 'draft').effort });
+    const storedCode = setting('codeModel');
+    const codeModel = validModelsFor(currentProviderId()).includes(storedCode) ? storedCode : llmFor(key, 'draft').model;
+    const found = await investigateLlm(thread, myUserId, heads, notesDir, limitedAgent, { model: codeModel, effort: llmFor(key, 'draft').effort });
     const cf: CodeFacts = { ...found.output, created_at: Date.now(), facts: verifyFacts(found.output.facts, dirs), heads };
     const id = store.insertCodeFindings(key, cf, costFields(found));
     const question = [...thread].reverse().find((m) => m.user !== myUserId)?.text ?? '';

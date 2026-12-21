@@ -3,7 +3,7 @@
 // 결과: PERSONA_DIR/style_guide.md, PERSONA_DIR/relationships.json, PERSONA_DIR/my_scope.txt
 import fs from 'node:fs';
 import path from 'node:path';
-import { runClaude } from '../llm/claude.js';
+import { providerById } from '../llm/providers.js';
 import { PERSONA_DIR as DIR } from '../paths.js';
 import type { Pair } from './pairs.js';
 import { MY_SCOPE_FILE } from '../responder/draft.js';
@@ -53,7 +53,7 @@ const INSTRUCTIONS = `아래는 한 사람이 회사 Slack 공개 채널에 쓴 
 
 공개 채널 데이터라서 DM보다 격식체로 치우쳤을 수 있다. 이 점은 style_guide 끝에 짧게 적어둔다.`;
 
-export async function analyzePersona(log: (line: string) => void = console.log) {
+export async function analyzePersona(log: (line: string) => void = console.log, agentId = 'claude') {
   const pairs = readJsonl<Pair>('pairs.jsonl');
   const mine = readJsonl<{ text: string }>('my_messages.jsonl');
 
@@ -64,7 +64,7 @@ export async function analyzePersona(log: (line: string) => void = console.log) 
     ...mine.map((m) => `- ${m.text}`),
   ].join('\n');
 
-  const { output: result, costUsd } = await runClaude<{ style_guide: string; relationships: unknown[]; my_scope: string }>({
+  const { output: result, costUsd } = await providerById(agentId).createRunner().run<{ style_guide: string; relationships: unknown[]; my_scope: string }>({
     system: INSTRUCTIONS,
     prompt: body,
     schema: SCHEMA,

@@ -1,6 +1,6 @@
 // 1차 판단: 싼 모델(기본 Haiku)로 "지금 내가 답할 차례인지"만 본다.
 // 감시 대화 호출의 대부분이 "내 차례 아님"이라, 답이 필요할 때만 비싼 모델로 초안을 쓴다.
-import { runClaude, type ClaudeResult, type Llm } from '../llm/claude.js';
+import type { AgentResult, AgentRunner, Llm } from '../llm/agent.js';
 import { buildPrompt, type Mine, type Persona, type ThreadMessage } from './prompt.js';
 
 export type Judgment = { needs_my_reply: boolean; reason: string; topic: string };
@@ -30,8 +30,9 @@ export async function judgeTurn(
   persona: Persona,
   myUserId: string,
   llm: Llm,
+  runner: AgentRunner,
   opts: { system?: string } & Mine = {},
-): Promise<ClaudeResult<Judgment>> {
+): Promise<AgentResult<Judgment>> {
   const { context, conversation } = buildPrompt(thread, persona, myUserId, opts);
-  return runClaude<Judgment>({ system: `${opts.system ?? SYSTEM}\n\n${context}`, prompt: conversation, schema: SCHEMA, llm });
+  return runner.run<Judgment>({ system: `${opts.system ?? SYSTEM}\n\n${context}`, prompt: conversation, schema: SCHEMA, llm });
 }

@@ -1,5 +1,5 @@
 // 재생 결과 판정 (순수 함수). 재생 CLI와 --from 재판정이 같은 함수를 쓴다
-import type { Usage } from '../llm/claude.js';
+import type { Usage } from '../llm/agent.js';
 import { PROMPTS, type PromptName } from './prompts.js';
 
 // needs: 판단 결과. null이면 1회 재시도 후에도 LLM 호출 실패
