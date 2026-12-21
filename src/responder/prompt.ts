@@ -22,6 +22,11 @@ export type Persona = { styleGuide: string; relationships: Relationship[]; pairs
 // 내가 정한 판단 근거: 담당 업무, 등록한 프로젝트(이름·키워드), 지침. none이거나 비면 섹션을 넣지 않는다
 export type Mine = { scope?: string; guide?: string; projects?: Project[] };
 
+// 내가 대화·채널에 달아 둔 코멘트. 대화마다 달라서 system(캐시)이 아니라 user 프롬프트 끝에 붙인다
+export function noteSection(note?: string): string {
+  return note ? `\n\n# 이 대화에 대한 내 코멘트 (내가 직접 쓴 것. 말투 가이드·지침보다 이 대화에서는 이 코멘트를 우선 반영한다)\n${note}` : '';
+}
+
 // 대화 상대와 나눈 실제 대화 쌍을 먼저, 나머지는 최근 것으로 채운다 (pairs는 최신순)
 export function pickExamples(pairs: Pair[], partnerIds: string[], n: number): Pair[] {
   const withPartner = pairs.filter((p) => partnerIds.includes(p.partner));

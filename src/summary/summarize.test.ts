@@ -50,3 +50,18 @@ test('editMark: 기준 ts와 읽은 메시지 edited 중 가장 나중', () => {
   assert.equal(editMark([m('1', '7'), m('2'), m('5', '6')], '5'), '7');
   assert.equal(editMark([m('1'), m('2')], '2'), '2');
 });
+
+test('summarizeConversation: 코멘트가 있으면 요약 프롬프트에 넣는다', async () => {
+  const { summarizeConversation } = await import('./summarize.js');
+  const prompts: string[] = [];
+  const runner = {
+    provider: undefined as never,
+    run: async (req: { prompt: string }) => (prompts.push(req.prompt), { output: {} as never, costUsd: 0, usage: { input: null, output: null, cacheRead: null, cacheCreation: null, thinking: null } }),
+  };
+  await summarizeConversation([m('1')], 'UME', runner);
+  await summarizeConversation([m('1')], 'UME', runner, undefined, undefined, '결정 사항 위주로');
+  await summarizeConversation([m('2')], 'UME', runner, undefined, '이전', '결정 사항 위주로');
+  assert.doesNotMatch(prompts[0], /내 코멘트/);
+  assert.match(prompts[1], /# 이 대화에 대한 내 코멘트[^\n]*\n결정 사항 위주로/);
+  assert.match(prompts[2], /결정 사항 위주로/);
+});

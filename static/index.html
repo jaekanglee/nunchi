@@ -161,7 +161,7 @@
       .side { order: -1; max-height: 30vh; }
     }
     /* 떠 있는 창: 대화 카드만 창을 채운다. 제목은 OS 제목줄에 */
-    body.float .topbar, body.float .sidebar, body.float #sideDivider, body.float #inboxSec, body.float .detail-head { display: none; }
+    body.float .topbar, body.float .sidebar, body.float #sideDivider, body.float #inboxSec, body.float .detail-head, body.float #detailNotes { display: none; }
     body.float .main { grid-template-columns: minmax(0, 1fr); }
     body.float .content { padding: 8px; }
     body.float .detail-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -193,6 +193,10 @@
     .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
     .detail-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #detailLlm { display: flex; gap: 6px; flex: none; }
+    #detailNotes { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    #detailNotes:empty { display: none; }
+    #detailNotes .ctl { padding-right: 4px; }
+    #detailNotes input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 5px 0; color: var(--text); outline: none; font: inherit; }
     .summary { padding: 14px 16px; margin-bottom: 14px; border-color: color-mix(in srgb, var(--brand) 30%, var(--line)); background: linear-gradient(135deg, var(--brand-soft), var(--panel) 70%); }
     .summary .head { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
     .summary ul { margin: 8px 0; padding-left: 18px; }
@@ -403,6 +407,7 @@
     <div class="brand"><img src="../assets/icon.png" alt="" />Nunchi</div>
     <span class="status" id="statusPill"></span>
     <button id="work" class="btn"></button>
+    <label class="ctl" title="끄면 새 메시지 알림·목록은 그대로 받고, AI가 판단·초안·자동 전송을 하지 않습니다. 직접 요청한 초안·요약은 됩니다">AI 판단 <select id="aiJudge"><option value="on">켬</option><option value="off">끔</option></select></label>
     <label class="ctl">감지 <select id="autoDetect"><option value="on">멘션·DM 자동</option><option value="off">링크만</option></select></label>
     <label class="ctl">전송 <select id="sendMode"><option value="draft">초안만</option><option value="auto">자동</option></select></label>
     <label class="ctl">알림 <select id="notifySound"><option value="on">소리</option><option value="off">무음</option></select></label>
@@ -439,6 +444,7 @@
           <h2 id="detailTitle">대화 상세</h2>
           <div id="detailLlm"></div>
         </div>
+        <div id="detailNotes"></div>
         <div id="detail" class="card empty">왼쪽에서 대화를 고르세요</div>
       </section>
     </main>
@@ -1374,6 +1380,31 @@
       $('detailLlm').replaceChildren(el('label', { className: 'ctl' }, '이 대화 모델', model), el('label', { className: 'ctl' }, 'effort', effort));
     }
 
+    // 초안·요약에 함께 넣을 코멘트. 채널 코멘트는 그 채널의 모든 스레드에, 대화 코멘트는 이 대화에만 쓴다.
+    // 입력 중에 화면을 다시 그리면 쓰던 글이 날아가서, 칸에 포커스가 있으면 그리지 않는다
+    function renderDetailNotes() {
+      if ($('detailNotes').contains(document.activeElement)) return;
+      const w = state.watches.find((x) => x.key === selected);
+      if (!w) return $('detailNotes').replaceChildren();
+      const field = (label, value, placeholder, save) => {
+        const input = el('input', { value: value ?? '', placeholder, maxLength: 300 });
+        const commit = async () => {
+          if (input.value.trim() === (value ?? '')) return;
+          try { await save(input.value.trim() || null); toast(input.value.trim() ? '코멘트를 저장했습니다. 다음 초안·요약부터 반영합니다' : '코멘트를 지웠습니다'); }
+          catch (err) { toast(errText(err), 'err'); }
+        };
+        input.onchange = commit;
+        input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) input.blur(); };
+        return el('label', { className: 'ctl' }, label, input);
+      };
+      const rows = [];
+      if (w.root_ts !== null) {
+        rows.push(field(`채널 코멘트${w.channel_name ? ` (${w.channel_name})` : ''}`, state.channelNotes?.[w.channel], '이 채널의 모든 스레드 초안·요약에 넣을 한 줄', (v) => api.setChannelNote(w.channel, v)));
+      }
+      rows.push(field('이 대화 코멘트', w.note, '이 대화의 초안·요약에 넣을 한 줄 (예: 일정은 확답하지 말 것)', (v) => api.setWatchNote(w.key, v)));
+      $('detailNotes').replaceChildren(...rows);
+    }
+
     function select(key) {
       selected = key;
       const w = state.watches.find((x) => x.key === key);
@@ -1381,17 +1412,20 @@
       renderWatches();
       if (state.openDrafts.length) $('inbox').replaceChildren(...state.openDrafts.map(inboxRow));
       renderDetailLlm();
+      $('detailNotes').replaceChildren(); // 다른 대화로 바꾸면 포커스와 상관없이 새로 그린다
+      renderDetailNotes();
       renderDetail(true);
     }
 
     function renderTop() {
+      $('aiJudge').value = state.settings.aiJudge;
       $('autoDetect').value = state.settings.autoDetect;
       $('sendMode').value = state.settings.sendMode;
       $('notifySound').value = state.settings.notifySound;
       const off = state.settings.paused === 'on';
       const backlog = state.watches.filter((w) => w.reply_state === 'unknown').length;
       const offAt = state.settings.autoOffAt;
-      $('statusPill').textContent = off ? '퇴근' : offAt !== 'none' ? `근무 중 · ${offAt} 퇴근` : '근무 중';
+      $('statusPill').textContent = (off ? '퇴근' : offAt !== 'none' ? `근무 중 · ${offAt} 퇴근` : '근무 중') + (!off && state.settings.aiJudge === 'off' ? ' · AI 꺼짐' : '');
       $('statusPill').classList.toggle('paused', off);
       $('work').textContent = off ? (backlog ? `출근 · ${backlog}` : '출근') : '퇴근';
       $('work').title = off ? '밀린 대화마다 초안(승인 대기)과 요약을 만듭니다' : '판단·초안·자동 전송을 멈춥니다. 메시지는 목록에 쌓입니다';
@@ -1423,6 +1457,7 @@
       options($('draftEffort'), state.efforts, null, state.settings.draftEffort);
       options($('summaryEffort'), state.efforts, null, state.settings.summaryEffort);
       renderDetailLlm();
+      renderDetailNotes();
       for (const id of TIMING) if (document.activeElement !== $(id)) $(id).value = state.settings[id];
       if (document.activeElement !== $('adUrl')) $('adUrl').value = state.settings.adUrl === 'none' ? '' : state.settings.adUrl;
       if (document.activeElement !== $('autoOffAt')) $('autoOffAt').value = state.settings.autoOffAt === 'none' ? '' : state.settings.autoOffAt;
@@ -1454,6 +1489,12 @@
     makeResizer($('sideDivider'), '--side-w', 340, 240, (x) => x, () => Math.min(560, window.innerWidth - 520));
     let inboxCollapsed = false;
     $('inboxToggle').onclick = () => { inboxCollapsed = !inboxCollapsed; $('inboxSec').classList.toggle('collapsed', inboxCollapsed); };
+    $('aiJudge').onchange = async (e) => {
+      try {
+        await api.setSetting('aiJudge', e.target.value);
+        toast(e.target.value === 'on' ? 'AI 판단을 켰습니다. 이제부터 오는 메시지를 판단합니다' : 'AI 판단을 껐습니다. 알림과 목록은 그대로 받습니다');
+      } catch (err) { toast(errText(err), 'err'); }
+    };
     $('autoDetect').onchange = (e) => api.setSetting('autoDetect', e.target.value);
     $('sendMode').onchange = (e) => api.setSetting('sendMode', e.target.value);
     const chime = new Audio('../assets/notify.wav');
@@ -1500,7 +1541,7 @@
       try {
         if (state.settings.paused === 'on') {
           const n = await api.clockIn();
-          toast(n ? `밀린 대화 ${n}개를 정리합니다. 초안은 모두 승인 대기로 둡니다` : '출근했습니다. 밀린 대화가 없습니다');
+          toast(n ? `밀린 대화 ${n}개를 정리합니다. 초안은 모두 승인 대기로 둡니다` : state.settings.aiJudge === 'off' ? '출근했습니다. AI 판단이 꺼져 있어 밀린 대화는 판단하지 않습니다' : '출근했습니다. 밀린 대화가 없습니다');
         } else {
           await api.setSetting('paused', 'on');
           toast('퇴근했습니다. 출근을 누를 때까지 AI를 쓰지 않습니다');

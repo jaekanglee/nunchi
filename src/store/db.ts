@@ -25,6 +25,7 @@ export type Watch = {
   pinned_name: string | null; // 내가 직접 고정한 이름. 있으면 LLM 주제보다 우선한다
   archived_at: number | null; // 보관한 시각. 있으면 목록에서 빠지고 감시도 안 한다
   reply_count: number | null; // 스레드 본문의 답글 수 (Slack reply_count). DM·미확인 시 null
+  note: string | null; // 내가 이 대화에 달아 둔 코멘트. 초안·요약 프롬프트에 넣는다
 };
 // edit_mark: 요약 시점의 max(basis_ts, 읽은 메시지 edited.ts). 이전 버전 행은 null
 export type Summary = { id: number; key: string; basis_ts: string; body: string; created_at: number; edit_mark: string | null } & CostColumns;
@@ -110,6 +111,7 @@ export function openStore(file: string) {
       created_at INTEGER NOT NULL, sent_ts TEXT
     );
     CREATE TABLE IF NOT EXISTS deleted_keys (key TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS channel_notes (channel TEXT PRIMARY KEY, note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS summaries (
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, basis_ts TEXT NOT NULL,
       body TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -122,7 +124,7 @@ export function openStore(file: string) {
   `);
   // 이전 버전 DB에 없는 컬럼 추가
   const cols = (db.prepare('PRAGMA table_info(watches)').all() as { name: string }[]).map((c) => c.name);
-  for (const col of ['title', 'last_ts', 'last_name', 'last_text', 'model', 'effort', 'topic', 'channel_name', 'first_ts', 'participants', 'pinned_name']) {
+  for (const col of ['title', 'last_ts', 'last_name', 'last_text', 'model', 'effort', 'topic', 'channel_name', 'first_ts', 'participants', 'pinned_name', 'note']) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE watches ADD COLUMN ${col} TEXT`);
   }
   if (!cols.includes('archived_at')) db.exec('ALTER TABLE watches ADD COLUMN archived_at INTEGER');
@@ -235,6 +237,21 @@ export function openStore(file: string) {
     },
     setWatchLlm(key: string, model: string | null, effort: string | null) {
       db.prepare('UPDATE watches SET model = ?, effort = ? WHERE key = ?').run(model, effort, key);
+    },
+    // 코멘트는 공백을 다듬고, 비면 지운다
+    setWatchNote(key: string, note: string | null) {
+      db.prepare('UPDATE watches SET note = ? WHERE key = ?').run(note?.trim() || null, key);
+    },
+    getChannelNote(channel: string): string | null {
+      return (db.prepare('SELECT note FROM channel_notes WHERE channel = ?').get(channel) as { note: string } | undefined)?.note ?? null;
+    },
+    setChannelNote(channel: string, note: string | null) {
+      const v = note?.trim();
+      if (v) db.prepare('INSERT INTO channel_notes (channel, note) VALUES (?, ?) ON CONFLICT(channel) DO UPDATE SET note = excluded.note').run(channel, v);
+      else db.prepare('DELETE FROM channel_notes WHERE channel = ?').run(channel);
+    },
+    listChannelNotes(): Record<string, string> {
+      return Object.fromEntries((db.prepare('SELECT channel, note FROM channel_notes').all() as { channel: string; note: string }[]).map((r) => [r.channel, r.note]));
     },
     setWatchMode(key: string, mode: WatchMode) {
       db.prepare('UPDATE watches SET mode = ? WHERE key = ?').run(mode, key);

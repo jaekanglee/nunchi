@@ -670,3 +670,88 @@ test('리액션: 달기·떼기를 그 대화 채널의 메시지에 보내고, 
   await engine.react(KEY, '1700000001.000000', 'dup', true);
   await assert.rejects(engine.react(KEY, '1700000001.000000', 'bad', true), /invalid_name/);
 });
+
+test('AI 판단 끄기: 새 메시지 알림은 보내지만 판단 예약도 LLM 호출도 하지 않고, 다시 켜면 그 뒤 메시지부터 판단한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const store = openStore(':memory:');
+  const notified: string[] = [];
+  const drafted: string[][] = [];
+  const thread = { current: [said('1700000000.000100', 'UA')] };
+  const client = { search: { messages: async () => ({ messages: { matches: [] } }) } } as unknown as WebClient;
+  const engine = createEngine({
+    client,
+    myUserId: 'UME',
+    store,
+    readConversation: { read: async () => thread.current, nameOf: async (u: string) => u },
+    persona: { styleGuide: 'S', relationships: [], pairs: [] },
+    notify: (title) => notified.push(title),
+    onChange: () => {},
+    draft: async (th): Promise<AgentResult<DraftResult>> => {
+      drafted.push(th.map((m) => m.ts));
+      return { output: { needs_my_reply: false, category: '정보질문', risk: 10, needs_facts_i_dont_know: false, confidence: 0.9, reply: '', reason: 'r', topic: 't' }, costUsd: 0, usage };
+    },
+  });
+  store.setSetting('aiJudge', 'off');
+  await engine.handleEvent(dm('1700000000.000100'));
+  assert.equal(notified.length, 1);
+  assert.deepEqual(engine.timers().judge, {});
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.deepEqual(drafted, []);
+
+  // 예약이 걸린 뒤에 꺼도 그 예약은 판단하지 않는다
+  store.setSetting('aiJudge', 'on');
+  thread.current = [...thread.current, said('1700000001.000000', 'UA')];
+  await engine.handleEvent(dm('1700000001.000000'));
+  store.setSetting('aiJudge', 'off');
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.deepEqual(drafted, []);
+
+  store.setSetting('aiJudge', 'on');
+  thread.current = [...thread.current, said('1700000002.000000', 'UA')];
+  await engine.handleEvent(dm('1700000002.000000'));
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(drafted.length, 1);
+});
+
+test('AI 판단이 꺼져 있어도 직접 요청한 초안·요약은 만든다', async () => {
+  const thread = { current: [msg('1700000000.000100')] };
+  const { store, engine, calls } = summarySetup(thread);
+  store.setSetting('aiJudge', 'off');
+  await engine.summarize(KEY);
+  assert.equal(calls.length, 1);
+});
+
+test('코멘트: 채널 코멘트와 대화 코멘트를 함께 자동 초안·직접 요청 초안·요약에 넘긴다', async () => {
+  const store = openStore(':memory:');
+  const notes: (string | undefined)[] = [];
+  const client = { search: { messages: async () => ({ messages: { matches: [] } }) } } as unknown as WebClient;
+  const engine = createEngine({
+    client,
+    myUserId: 'UME',
+    store,
+    readConversation: { read: async () => [msg('1700000000.000100')], nameOf: async (u: string) => u },
+    persona: { styleGuide: 'S', relationships: [], pairs: [] },
+    notify: () => {},
+    onChange: () => {},
+    judge: async (): Promise<AgentResult<Judgment>> => ({ output: { needs_my_reply: true, reason: 'r', topic: 't' }, costUsd: 0, usage }),
+    draft: async (_t, _p, _me, _runner, _llm, _req, _mine, _code, note): Promise<AgentResult<DraftResult>> => {
+      notes.push(note);
+      return { output: { needs_my_reply: true, category: '정보질문', risk: 10, needs_facts_i_dont_know: false, confidence: 0.9, reply: '네', reason: 'r', topic: 't' }, costUsd: 0, usage };
+    },
+    summarize: async (_t, _me, _runner, _llm, _prev, note): Promise<AgentResult<ConversationSummary>> => {
+      notes.push(note);
+      return { output: { topic: 't', headline: '', points: [], my_todos: [], waiting_on_me: false, waiting_reason: '', next_action: '' }, costUsd: 0, usage };
+    },
+  });
+  await engine.addLink(LINK);
+  store.setChannelNote('C1', 'QA 이슈만 본다');
+  store.setWatchNote(KEY, '일정은 확답하지 말 것');
+  await engine.addLink(LINK);
+  await engine.requestDraft(KEY, '');
+  await engine.summarize(KEY);
+  const both = '- 이 채널: QA 이슈만 본다\n- 이 대화: 일정은 확답하지 말 것';
+  assert.deepEqual(notes, [undefined, both, both, both]);
+});

@@ -5,7 +5,7 @@ import type { AgentResult, AgentRunner, Llm } from '../llm/agent.js';
 import { PERSONA_DIR } from '../paths.js';
 import type { Pair } from '../persona/pairs.js';
 import { CATEGORIES, type Assessment } from './policy.js';
-import { buildPrompt, type Mine, type Persona, type ThreadMessage } from './prompt.js';
+import { buildPrompt, noteSection, type Mine, type Persona, type ThreadMessage } from './prompt.js';
 import { factsSection, type CodeContext } from './codefacts.js';
 
 export type DraftResult = Assessment & { reply: string; reason: string; topic: string };
@@ -70,12 +70,13 @@ export function loadPersona(dir = PERSONA_DIR): Persona {
 
 // request: 내가 화면에서 직접 요청한 초안이면 해야 할 일. 이때는 차례 판단과 상관없이 답장을 쓴다
 // code: 이 대화에서 코드로 확인한 사실. 도구 없이 user 프롬프트에만 붙여 system 캐시(말투 데이터)를 일반 초안과 같이 쓴다
-export async function generateDraft(thread: ThreadMessage[], persona: Persona, myUserId: string, runner: AgentRunner, llm?: Llm, request?: string, mine?: Mine, code?: CodeContext): Promise<AgentResult<DraftResult>> {
+// note: 내가 이 대화·채널에 달아 둔 코멘트
+export async function generateDraft(thread: ThreadMessage[], persona: Persona, myUserId: string, runner: AgentRunner, llm?: Llm, request?: string, mine?: Mine, code?: CodeContext, note?: string): Promise<AgentResult<DraftResult>> {
   const { context, conversation } = buildPrompt(thread, persona, myUserId, mine);
   const asked = request === undefined ? '' : `\n\n# 내가 직접 요청한 초안\n지금 이 대화에 내가 답장을 보내려 한다. needs_my_reply는 true로 두고 reply를 반드시 쓴다.${request ? `\n해야 할 일(요약 기준): ${request}` : ''}`;
   return runner.run<DraftResult>({
     system: `${SYSTEM}\n\n${context}`,
-    prompt: conversation + asked + (code ? `\n\n${factsSection(code.facts, code.now)}` : ''),
+    prompt: conversation + asked + noteSection(note) + (code ? `\n\n${factsSection(code.facts, code.now)}` : ''),
     schema: SCHEMA,
     llm,
   });

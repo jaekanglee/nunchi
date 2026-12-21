@@ -301,3 +301,21 @@ test('코드 확인 결과: 대화별 최신을 돌려주고, 연결한 초안 �
   s.deleteWatch('C1:1');
   assert.equal(s.latestCodeFindings('C1:1'), undefined);
 });
+
+test('코멘트: 대화별·채널별로 저장하고, 빈 값이면 지운다', () => {
+  const s = openStore(':memory:');
+  s.addWatch('C1:1.0', 'C1', '1.0', 'link');
+  assert.equal(s.getWatch('C1:1.0')!.note, null);
+  s.setWatchNote('C1:1.0', '  일정은 확답하지 말 것 ');
+  assert.equal(s.getWatch('C1:1.0')!.note, '일정은 확답하지 말 것');
+  s.setWatchNote('C1:1.0', '  ');
+  assert.equal(s.getWatch('C1:1.0')!.note, null);
+
+  assert.equal(s.getChannelNote('C1'), null);
+  s.setChannelNote('C1', '이 채널은 QA 이슈만 본다');
+  assert.equal(s.getChannelNote('C1'), '이 채널은 QA 이슈만 본다');
+  assert.deepEqual(s.listChannelNotes(), { C1: '이 채널은 QA 이슈만 본다' });
+  s.setChannelNote('C1', null);
+  assert.equal(s.getChannelNote('C1'), null);
+  assert.deepEqual(s.listChannelNotes(), {});
+});

@@ -100,6 +100,7 @@ async function boot() {
     projects: cachedProjects(parseDirs(store.getSetting('projectDirs', 'none')), parseKeywordMap(store.getSetting('projectKeywords', '{}'))), // 폴더별 키워드 (설정 화면용)
     openDrafts: store.listOpenDrafts(),
     watches: store.listWatches(),
+    channelNotes: store.listChannelNotes(), // 채널 ID → 채널 코멘트
     timers: engine?.timers() ?? { judge: {}, running: [], send: {} },
   }));
   // AI 실행 방식을 고를 때 그 CLI의 모델 목록을 다시 읽는다 (목록이 고정인 provider는 그대로)
@@ -123,6 +124,14 @@ async function boot() {
   });
   ipcMain.handle('watch:setLlm', (_ev, key: string, model: string | null, effort: string | null) => {
     store.setWatchLlm(key, model, effort);
+    onChange();
+  });
+  ipcMain.handle('watch:setNote', (_ev, key: string, note: string | null) => {
+    store.setWatchNote(key, note);
+    onChange();
+  });
+  ipcMain.handle('channel:setNote', (_ev, channel: string, note: string | null) => {
+    store.setChannelNote(channel, note);
     onChange();
   });
   ipcMain.handle('conversation:get', async (_ev, key: string) => {

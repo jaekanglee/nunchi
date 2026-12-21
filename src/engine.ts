@@ -206,6 +206,18 @@ export function createEngine(deps: EngineDeps) {
   const projects = () => cachedProjects(parseDirs(setting('projectDirs')), parseKeywordMap(setting('projectKeywords')));
   // 판단·초안이 함께 읽는 내 근거: 담당 업무, 프로젝트, 지침
   const mine = (): Mine => ({ scope: myScope(), guide: setting('myGuide'), projects: projects() });
+  // AI 판단을 끄면 새 메시지는 알림·목록만 받고 판단을 예약하지 않는다. 직접 요청한 초안·요약은 막지 않는다
+  const aiOff = () => store.getSetting('aiJudge', 'on') === 'off';
+  // 채널 코멘트와 대화 코멘트를 함께 넘긴다. 둘 다 없으면 undefined (프롬프트에 섹션을 넣지 않는다)
+  const noteFor = (key: string): string | undefined => {
+    const w = store.getWatch(key);
+    if (!w) return undefined;
+    const lines = [
+      ...(w.root_ts !== null && store.getChannelNote(w.channel) ? [`- 이 채널: ${store.getChannelNote(w.channel)}`] : []),
+      ...(w.note ? [`- 이 대화: ${w.note}`] : []),
+    ];
+    return lines.length ? lines.join('\n') : undefined;
+  };
   // 자동 전송 기준도 판단할 때마다 읽어서 바로 반영
   const thresholds = () => thresholdsFrom(setting);
 
@@ -262,7 +274,7 @@ export function createEngine(deps: EngineDeps) {
     timers.delete(key);
     due.delete(key);
     try {
-      if (store.getSetting('paused', 'off') === 'on') return; // 전체 일시정지
+      if (store.getSetting('paused', 'off') === 'on' || aiOff()) return; // 전체 일시정지 또는 AI 판단 꺼짐
       const watch = store.getWatch(key);
       if (!watch || watch.mode === 'off' || store.isBlocked(key)) return;
       const { channel, rootTs } = splitKey(key);
@@ -293,7 +305,7 @@ export function createEngine(deps: EngineDeps) {
       }
 
       const code = codeFor(key, thread);
-      const drafted = await draft(thread, deps.persona, myUserId, limitedAgent, main, undefined, mine(), code);
+      const drafted = await draft(thread, deps.persona, myUserId, limitedAgent, main, undefined, mine(), code, noteFor(key));
       const result = drafted.output;
       if (gone(key)) return;
       const sendMode: SendMode = watch.mode === 'draft' ? 'draft' : (store.getSetting('sendMode', 'draft') as SendMode);
@@ -400,8 +412,8 @@ export function createEngine(deps: EngineDeps) {
     if (plan.kind === 'none') return; // 이전 요약 뒤 새 메시지 없음: LLM을 부르지 않는다
     const summarized =
       plan.kind === 'incremental'
-        ? await summarizeLlm(plan.newMessages, myUserId, limitedAgent, llmFor(key, 'summary'), plan.prevBody)
-        : await summarizeLlm(thread, myUserId, limitedAgent, llmFor(key, 'summary'));
+        ? await summarizeLlm(plan.newMessages, myUserId, limitedAgent, llmFor(key, 'summary'), plan.prevBody, noteFor(key))
+        : await summarizeLlm(thread, myUserId, limitedAgent, llmFor(key, 'summary'), undefined, noteFor(key));
     const summary = summarized.output;
     store.insertSummary(key, last.ts, summary, { edit_mark: editMark(thread, last.ts), ...costFields(summarized) });
     store.setWatchTopic(key, summary.topic);
@@ -429,7 +441,7 @@ export function createEngine(deps: EngineDeps) {
     const last = thread.at(-1);
     if (!last) throw new Error('대화에 메시지가 없습니다');
     const code = dirs ? await lookIntoCode(key, thread, dirs) : codeFor(key, thread);
-    const drafted = await draft(thread, deps.persona, myUserId, limitedAgent, llmFor(key, 'draft'), hint, mine(), code);
+    const drafted = await draft(thread, deps.persona, myUserId, limitedAgent, llmFor(key, 'draft'), hint, mine(), code, noteFor(key));
     const result = drafted.output;
     if (!result.reply) throw new Error('초안을 만들지 못했습니다');
     const t = thresholds();
@@ -522,7 +534,7 @@ export function createEngine(deps: EngineDeps) {
         const where = channel.startsWith('D') ? 'DM' : store.getWatch(key)?.channel_name;
         deps.notify(where ? `${name} · ${where}` : name, await noticeText(e.text ?? '', myUserId, deps.readConversation.nameOf));
       }
-      schedule(key, isUrgent(e, myUserId, parseGroups(store.getSetting('mentionGroups', 'none'))) ? 'urgent' : 'batch');
+      if (!aiOff()) schedule(key, isUrgent(e, myUserId, parseGroups(store.getSetting('mentionGroups', 'none'))) ? 'urgent' : 'batch');
       deps.onChange();
     },
 
@@ -564,6 +576,7 @@ export function createEngine(deps: EngineDeps) {
     // 출근: 퇴근을 풀고, 밀린 대화(아직 판단 안 한 남의 말이 마지막)마다 초안(승인 대기)과 요약을 만든다. 처리는 뒤에서 하고 개수만 돌려준다
     clockIn(): number {
       store.setSetting('paused', 'off');
+      if (aiOff()) return (deps.onChange(), 0); // AI 판단이 꺼져 있으면 밀린 대화도 판단하지 않는다
       const keys = store.listWatches().filter((w) => w.reply_state === 'unknown').map((w) => w.key);
       for (const key of keys)
         void process(key, true)

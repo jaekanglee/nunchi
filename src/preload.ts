@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('nunchi', {
   loadCatalog: (agentId: string) => ipcRenderer.invoke('agent:loadCatalog', agentId),
   setWatchMode: (key: string, mode: string) => ipcRenderer.invoke('watch:setMode', key, mode),
   setWatchLlm: (key: string, model: string | null, effort: string | null) => ipcRenderer.invoke('watch:setLlm', key, model, effort),
+  setWatchNote: (key: string, note: string | null) => ipcRenderer.invoke('watch:setNote', key, note),
+  setChannelNote: (channel: string, note: string | null) => ipcRenderer.invoke('channel:setNote', channel, note),
   getConversation: (key: string) => ipcRenderer.invoke('conversation:get', key),
   getOlder: (key: string, before: string) => ipcRenderer.invoke('conversation:older', key, before),
   summarize: (key: string) => ipcRenderer.invoke('summary:run', key),

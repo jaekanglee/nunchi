@@ -1,6 +1,6 @@
 // 대화 하나를 요약한다. 내가 원할 때 버튼으로 실행. (design.md §4.7)
 import type { AgentResult, AgentRunner, Llm } from '../llm/agent.js';
-import type { ThreadMessage } from '../responder/prompt.js';
+import { noteSection, type ThreadMessage } from '../responder/prompt.js';
 
 export type ConversationSummary = {
   topic: string;
@@ -62,8 +62,8 @@ export function editMark(thread: ThreadMessage[], basisTs: string): string {
   return thread.reduce((mark, m) => (m.edited !== undefined && after(m.edited, mark) ? m.edited : mark), basisTs);
 }
 
-// prevBody가 있으면 thread는 이전 요약 이후의 새 메시지만이다
-export async function summarizeConversation(thread: ThreadMessage[], myUserId: string, runner: AgentRunner, llm?: Llm, prevBody?: string): Promise<AgentResult<ConversationSummary>> {
+// prevBody가 있으면 thread는 이전 요약 이후의 새 메시지만이다. note: 내가 이 대화·채널에 달아 둔 코멘트
+export async function summarizeConversation(thread: ThreadMessage[], myUserId: string, runner: AgentRunner, llm?: Llm, prevBody?: string, note?: string): Promise<AgentResult<ConversationSummary>> {
   const transcript = thread.map((m) => `${m.is_root !== undefined ? (m.is_root ? '[본문] ' : '[댓글] ') : ''}[${m.user === myUserId ? '나' : m.name}] ${m.text}`).join('\n');
   const prompt =
     prevBody === undefined
@@ -71,5 +71,5 @@ export async function summarizeConversation(thread: ThreadMessage[], myUserId: s
       : `# 이전 요약 (아래 새 메시지 직전까지의 대화를 요약한 것)\n<previous_summary>\n${prevBody}\n</previous_summary>\n\n` +
         `# 이전 요약 이후 새 메시지\n<conversation>\n${transcript}\n</conversation>\n\n` +
         '이전 요약과 새 메시지를 합쳐 지금 시점 기준으로 전체 요약을 다시 써라.';
-  return runner.run<ConversationSummary>({ system: SYSTEM, prompt, schema: SCHEMA, llm });
+  return runner.run<ConversationSummary>({ system: SYSTEM, prompt: prompt + noteSection(note), schema: SCHEMA, llm });
 }
