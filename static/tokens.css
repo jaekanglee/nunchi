@@ -1,0 +1,95 @@
+/* 눈치 디자인 토큰. 값의 정본은 이 파일이고, 쓰는 규칙은 DESIGN.md에 있다.
+   화면(index.html)은 의미 토큰(--color-*)만 쓰고 원시 토큰(--gray-* 등)은 직접 쓰지 않는다. */
+:root {
+  color-scheme: light dark;
+
+  /* 원시 색 */
+  --gray-0: #ffffff;
+  --gray-25: #fcfcfc;
+  --gray-50: #f3f3f3;
+  --gray-100: #e8e8e8;
+  --gray-200: #e2e2e2;
+  --gray-400: #999999;
+  --gray-300: #b8b8b8;
+  --gray-500: #767676;
+  --gray-600: #636363;
+  --gray-700: #4b4b4b;
+  --gray-750: #333333;
+  --gray-800: #2e2e2e;
+  --gray-850: #222222;
+  --gray-900: #141414;
+  --gray-1000: #000000;
+  --blue-600: #0000ee;
+  --blue-300: #8ab0ff;
+  --red-600: #c5192d;
+  --red-300: #ff8f8f;
+  --red-50: #fdeced;
+  --red-950: #3b1518;
+  --green-700: #0b6b3a;
+  --green-300: #5fd39a;
+  --green-50: #e4f5eb;
+  --green-950: #10301f;
+  --amber-800: #7a5200;
+  --amber-300: #f1c35b;
+  --amber-50: #fff3d6;
+  --amber-950: #362a0e;
+
+  /* 의미 색: light-dark(라이트, 다크). color-scheme을 바꾼 요소 안에서는 그 테마 값이 된다 */
+  --color-bg: light-dark(var(--gray-25), var(--gray-1000));
+  --color-surface: light-dark(var(--gray-0), var(--gray-900));
+  --color-surface-sunken: light-dark(var(--gray-50), var(--gray-850));
+  --color-selected: light-dark(var(--gray-100), var(--gray-800));
+  --color-border: light-dark(var(--gray-200), var(--gray-750));
+  --color-border-strong: light-dark(var(--gray-500), var(--gray-500));
+  --color-text: light-dark(var(--gray-1000), var(--gray-0));
+  --color-text-muted: light-dark(var(--gray-700), var(--gray-300));
+  --color-text-subtle: light-dark(var(--gray-600), var(--gray-400));
+  --color-action: light-dark(var(--gray-1000), var(--gray-0));
+  --color-action-hover: light-dark(var(--gray-750), var(--gray-200));
+  --color-on-action: light-dark(var(--gray-0), var(--gray-1000));
+  --color-accent: light-dark(var(--blue-600), var(--blue-300));
+  --color-on-accent: light-dark(var(--gray-0), var(--gray-1000));
+  --color-danger: light-dark(var(--red-600), var(--red-300));
+  --color-danger-soft: light-dark(var(--red-50), var(--red-950));
+  --color-danger-solid: light-dark(var(--red-600), var(--red-600));
+  --color-on-danger: light-dark(var(--gray-0), var(--gray-0));
+  --color-success: light-dark(var(--green-700), var(--green-300));
+  --color-success-soft: light-dark(var(--green-50), var(--green-950));
+  --color-warning: light-dark(var(--amber-800), var(--amber-300));
+  --color-warning-soft: light-dark(var(--amber-50), var(--amber-950));
+
+  /* 글자 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-display: 28px;
+
+  /* 간격 */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-48: 48px;
+
+  /* 모서리 */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 20px;
+  --radius-pill: 9999px;
+
+  /* 조작 요소 높이 */
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 48px;
+
+  /* 움직임 */
+  --duration-fast: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

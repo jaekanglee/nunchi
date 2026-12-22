@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from 'electron';
 import { startGateway } from './slack/gateway.js';
 import { createConnector } from './slack/connector.js';
 import { createConversationReader } from './slack/conversation.js';
@@ -17,7 +17,7 @@ import { DB_PATH, NOTES_DIR, migrateLegacyData } from './paths.js';
 import { loadTokens, saveTokens, verifyTokens, type Tokens } from './setup.js';
 import { collectPersona } from './persona/collect.js';
 import { analyzePersona } from './persona/analyze.js';
-import { inline, toBlocks } from './slack/mrkdwn.js';
+import { inline, toBlocks, oneLine } from './slack/mrkdwn.js';
 import { WINDOW_MIN, parseWindowState, restoreBounds } from './windowState.js';
 import { FLOAT_DEFAULT, FLOAT_MIN, parseFloatWindows, pruneFloatWindows, removeFloatWindow, upsertFloatWindow, type FloatWindow } from './floatWindows.js';
 import { buildDeepLink, buildPermalink } from './slack/permalink.js';
@@ -117,7 +117,7 @@ async function boot() {
     codeNotes: countNotes(),
     projects: cachedProjects(parseDirs(store.getSetting('projectDirs', 'none')), parseKeywordMap(store.getSetting('projectKeywords', '{}'))), // 폴더별 키워드 (설정 화면용)
     openDrafts: store.listOpenDrafts(),
-    watches: store.listWatches(),
+    watches: store.listWatches().map((w) => ({ ...w, last_text: w.last_text && oneLine(w.last_text), root_line: w.root_line && oneLine(w.root_line) })),
     channelNotes: store.listChannelNotes(), // 채널 ID → 채널 코멘트
     timers: engine?.timers() ?? { judge: {}, running: [], send: {} },
     slack: connector.connecting ? 'connecting' : engine ? 'connected' : 'off', // 화면의 연결 상태·다시 연결 버튼용
@@ -332,7 +332,7 @@ async function boot() {
     icon,
     // macOS는 제목줄을 숨기고 신호등 버튼을 상단 바 위에 얹는다. Windows·Linux는 OS 기본 제목줄
     ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
-    backgroundColor: '#f6f5fb',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#000000' : '#fcfcfc',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -442,7 +442,7 @@ async function boot() {
       icon,
       // 제목줄은 OS 기본. 제목은 화면이 document.title로 대화 이름을 넣는다
       ...(isMac ? {} : { autoHideMenuBar: true }),
-      backgroundColor: '#f6f5fb',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#000000' : '#fcfcfc',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,

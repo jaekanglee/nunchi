@@ -171,3 +171,9 @@ export function firstLine(text: string): string {
   const parts = b.type === 'list' ? b.items[0].parts : b.type === 'table' ? b.rows[0].flatMap((c) => [...c, { text: ' ' }]) : b.type === 'code' ? [{ text: b.text }] : b.parts;
   return parts.map((p) => p.text).join('').trim().split('\n')[0].trim() || '[첨부]';
 }
+
+// 대화 목록에 한 줄로 보일 글. 서식 기호와 :이모지: 코드를 뺀다. 이모지뿐인 글은 그대로 둔다
+export function oneLine(text: string): string {
+  const s = inline(text).map((p) => p.text).join('');
+  return s.replace(/(?<![\w:]):(?=[^:\s]*[a-z])[a-z0-9_+'-]+:(?![\w])/g, '').replace(/\s+/g, ' ').trim() || s;
+}

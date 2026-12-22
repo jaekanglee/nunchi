@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstLine, inline, toBlocks, toParts } from './mrkdwn.js';
+import { oneLine, firstLine, inline, toBlocks, toParts } from './mrkdwn.js';
 
 test('라벨 링크는 라벨을 보여주고 주소를 건다', () => {
   assert.deepEqual(toParts('이거 <https://a.com/x?y=1&amp;z=2|문서> 봐줘'), [
@@ -108,4 +108,11 @@ test('firstLine: 본문의 비어 있지 않은 첫 줄만, 서식 기호 없이
   assert.equal(firstLine('• 문제: 느림\n• 원인: 모름'), '문제: 느림');
   assert.equal(firstLine('```\nconst a = 1\nb\n```'), 'const a = 1');
   assert.equal(firstLine(' \n'), '[첨부]');
+});
+
+test('oneLine: 목록 한 줄에서 서식 기호와 이모지 코드를 뺀다', () => {
+  assert.equal(oneLine(':package: _배달시장 뉴스 브리핑_ 2026년'), '배달시장 뉴스 브리핑 2026년');
+  assert.equal(oneLine('*공지* <https://a.com|문서> 확인'), '공지 문서 확인');
+  assert.equal(oneLine('10:03:20에 snake_case a:b:c'), '10:03:20에 snake_case a:b:c');
+  assert.equal(oneLine(':thumbsup:'), ':thumbsup:'); // 이모지뿐이면 빈 줄 대신 그대로
 });
