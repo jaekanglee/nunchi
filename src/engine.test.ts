@@ -755,3 +755,21 @@ test('코멘트: 채널 코멘트와 대화 코멘트를 함께 자동 초안·�
   const both = '- 이 채널: QA 이슈만 본다\n- 이 대화: 일정은 확답하지 말 것';
   assert.deepEqual(notes, [undefined, both, both, both]);
 });
+
+test('시작할 때 본문 첫 줄이 없는 예전 스레드를 채운다', async () => {
+  const store = openStore(':memory:');
+  store.addWatch('C1:1.0', 'C1', '1.0', 'link');
+  store.setParticipants('C1:1.0', '1.0', ['지수']);
+  store.setChannelName('C1:1.0', '#dev');
+  createEngine({
+    client: {} as unknown as WebClient,
+    myUserId: 'UME',
+    store,
+    readConversation: { read: async () => [{ ts: '1.0', user: 'UA', name: '지수', text: '*배포 안내*\n오늘 합니다', is_root: true }], nameOf: async (u: string) => u },
+    persona: { styleGuide: 'S', relationships: [], pairs: [] },
+    notify: () => {},
+    onChange: () => {},
+  });
+  await flush();
+  assert.equal(store.getWatch('C1:1.0')?.root_line, '배포 안내');
+});

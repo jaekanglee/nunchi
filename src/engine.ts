@@ -2,6 +2,7 @@
 import type { WebClient } from '@slack/web-api';
 import { addressedToOthersOnly, isUrgent, joinsThread, route, threadKey, type MessageEvent } from './slack/router.js';
 import { parsePermalink } from './slack/permalink.js';
+import { firstLine } from './slack/mrkdwn.js';
 import { conversationTitle, participantNames, type ConversationReader } from './slack/conversation.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -143,6 +144,7 @@ export function createEngine(deps: EngineDeps) {
     const last = thread.at(-1);
     if (last) store.setLastMessage(key, last.ts, last.user === myUserId ? '나' : last.name, last.text);
     const root = thread.find((m) => m.is_root);
+    if (root) store.setRootLine(key, firstLine(root.text));
     if (root?.reply_count !== undefined) store.setReplyCount?.(key, root.reply_count);
     if (thread[0]) store.setParticipants(key, thread[0].ts, participantNames(thread, myUserId));
     void ensureChannelName(key);
@@ -182,9 +184,9 @@ export function createEngine(deps: EngineDeps) {
   // 앱이 꺼지면 예약 타이머도 사라지므로, 남아 있던 예약은 승인 대기로 돌린다
   for (const d of store.listOpenDrafts()) if (d.status === 'scheduled') store.setDraftStatus(d.id, 'pending');
 
-  // 목록 정보(채널·참여자·시작 시각)가 없는 예전 대화는 시작할 때 한 번 채운다
+  // 목록 정보(채널·참여자·시작 시각·본문 첫 줄)가 없는 예전 대화는 시작할 때 한 번 채운다
   void (async () => {
-    for (const w of store.listWatches().filter((x) => !x.participants || !x.channel_name)) {
+    for (const w of store.listWatches().filter((x) => !x.participants || !x.channel_name || (x.root_ts && !x.root_line))) {
       try {
         remember(w.key, await read(w.channel, w.root_ts), w.root_ts === null);
       } catch (err) {

@@ -26,6 +26,8 @@ export type Watch = {
   archived_at: number | null; // 보관한 시각. 있으면 목록에서 빠지고 감시도 안 한다
   reply_count: number | null; // 스레드 본문의 답글 수 (Slack reply_count). DM·미확인 시 null
   note: string | null; // 내가 이 대화에 달아 둔 코멘트. 초안·요약 프롬프트에 넣는다
+  root_line: string | null; // 스레드 본문의 첫 줄 (채널 대화 제목)
+  seen_ts: string | null; // 눈치 화면에서 어디까지 읽었는지. null이면 아직 안 열어 봄
 };
 // edit_mark: 요약 시점의 max(basis_ts, 읽은 메시지 edited.ts). 이전 버전 행은 null
 export type Summary = { id: number; key: string; basis_ts: string; body: string; created_at: number; edit_mark: string | null } & CostColumns;
@@ -48,6 +50,12 @@ export function replyState(w: Pick<Watch, 'mode' | 'last_ts' | 'last_name'>, dra
   const judgedLatest = draft && (!w.last_ts || Number(draft.basis_ts) >= Number(w.last_ts));
   if (judgedLatest && (draft.status === 'skipped' || draft.status === 'ignored')) return 'none';
   return w.mode === 'off' ? 'off' : 'unknown';
+}
+
+// 사이드바 숫자: 마지막으로 본 뒤 남이 새 메시지를 보낸 대화인지. AI 판단 여부와는 상관없다
+export function isUnread(w: Pick<Watch, 'mode' | 'last_ts' | 'last_name' | 'seen_ts'>): boolean {
+  if (w.mode === 'off' || !w.last_ts || w.last_name === '나') return false;
+  return !w.seen_ts || Number(w.last_ts) > Number(w.seen_ts);
 }
 
 // 앱 아이콘 뱃지 숫자: 내가 직접 봐야 하는 대화 수 (직접 확인 + 승인 대기)
@@ -124,7 +132,7 @@ export function openStore(file: string) {
   `);
   // 이전 버전 DB에 없는 컬럼 추가
   const cols = (db.prepare('PRAGMA table_info(watches)').all() as { name: string }[]).map((c) => c.name);
-  for (const col of ['title', 'last_ts', 'last_name', 'last_text', 'model', 'effort', 'topic', 'channel_name', 'first_ts', 'participants', 'pinned_name', 'note']) {
+  for (const col of ['title', 'last_ts', 'last_name', 'last_text', 'model', 'effort', 'topic', 'channel_name', 'first_ts', 'participants', 'pinned_name', 'note', 'seen_ts', 'root_line']) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE watches ADD COLUMN ${col} TEXT`);
   }
   if (!cols.includes('archived_at')) db.exec('ALTER TABLE watches ADD COLUMN archived_at INTEGER');
@@ -232,6 +240,13 @@ export function openStore(file: string) {
         'UPDATE watches SET last_ts = ?, last_name = ?, last_text = ? WHERE key = ? AND (last_ts IS NULL OR CAST(last_ts AS REAL) <= CAST(? AS REAL))',
       ).run(ts, name, text, key, ts);
     },
+    // 읽은 위치는 앞으로만 옮긴다. 바뀌었으면 true
+    markSeen(key: string, ts: string): boolean {
+      return db.prepare('UPDATE watches SET seen_ts = ? WHERE key = ? AND (seen_ts IS NULL OR CAST(seen_ts AS REAL) < CAST(? AS REAL))').run(ts, key, ts).changes > 0;
+    },
+    setRootLine(key: string, line: string) {
+      db.prepare('UPDATE watches SET root_line = ? WHERE key = ?').run(line, key);
+    },
     setReplyCount(key: string, count: number) {
       db.prepare('UPDATE watches SET reply_count = ? WHERE key = ?').run(count, key);
     },
@@ -256,7 +271,7 @@ export function openStore(file: string) {
     setWatchMode(key: string, mode: WatchMode) {
       db.prepare('UPDATE watches SET mode = ? WHERE key = ?').run(mode, key);
     },
-    listWatches(): (Watch & { summary_state: SummaryState; reply_state: ReplyState })[] {
+    listWatches(): (Watch & { summary_state: SummaryState; reply_state: ReplyState; unread: boolean })[] {
       const rows = db
         .prepare(
           `SELECT w.*, (SELECT basis_ts FROM summaries s WHERE s.key = w.key ORDER BY id DESC LIMIT 1) AS summary_ts,
@@ -269,6 +284,7 @@ export function openStore(file: string) {
         ...w,
         summary_state: summaryState(w.last_ts, w.summary_ts),
         reply_state: replyState(w, draft_status ? { status: draft_status, basis_ts: draft_basis_ts! } : null),
+        unread: isUnread(w),
       }));
     },
 

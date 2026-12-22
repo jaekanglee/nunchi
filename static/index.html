@@ -854,7 +854,8 @@
     let state = { openDrafts: [], watches: [] };
     let selected = FLOAT;
 
-    const nameOf = (w) => w.pinned_name ?? w.topic ?? w.title ?? w.key;
+    // 채널 대화는 본문 첫 줄, DM은 AI가 붙인 주제. 직접 고정한 이름이 있으면 그것부터
+    const nameOf = (w) => w.pinned_name ?? (tabOf(w) === 'channel' ? w.root_line : null) ?? w.topic ?? w.title ?? w.key;
     const titleOf = (key) => { const w = state.watches.find((x) => x.key === key); return w ? nameOf(w) : key; };
 
     function draftCard(d) {
@@ -951,8 +952,8 @@
     function renderWatches() {
       $('watchTabs').replaceChildren(...Object.entries(TABS).map(([tab, label]) => {
         const list = state.watches.filter((w) => tabOf(w) === tab);
-        const due = list.filter((w) => w.reply_state === 'unknown').length;
-        return el('button', { type: 'button', className: tab === watchTab ? 'on' : '', title: due ? `답할 차례 ${due}개` : '', onclick: () => setWatchTab(tab) },
+        const due = list.filter((w) => w.unread).length;
+        return el('button', { type: 'button', className: tab === watchTab ? 'on' : '', title: due ? `안 읽은 대화 ${due}개` : '', onclick: () => setWatchTab(tab) },
           `${label} ${list.length}`, due ? el('span', { className: 'due', textContent: due }) : '');
       }));
       const inTab = state.watches.filter((w) => tabOf(w) === watchTab);
@@ -980,7 +981,7 @@
       const chanRows = groups.map((id) => {
         const g = byChan.get(id);
         const latest = g.list.reduce((acc, w) => (!acc || (w.last_ts && Number(w.last_ts) > Number(acc.last_ts ?? 0)) ? w : acc), null);
-        const due = g.list.filter((w) => w.reply_state === 'unknown').length;
+        const due = g.list.filter((w) => w.unread).length;
         return el('div', {
           className: `chan-row ${id === activeChan ? 'selected' : ''}`, title: `${g.name} · 본문 ${g.list.length}개`,
           onclick: () => {
@@ -990,7 +991,7 @@
           },
         }, avatar(watchTab === 'dm' && g.list.some((w) => w.channel_name === '그룹 DM') ? '그룹' : g.name.startsWith('#') ? g.name.slice(1) : g.name),
           el('span', { className: 'chan-name', textContent: g.name }),
-          due ? el('span', { className: 'due', textContent: due }) : '',
+          due ? el('span', { className: 'due', textContent: due, title: `안 읽은 대화 ${due}개` }) : '',
           el('span', { className: 'count', textContent: g.list.length }),
           latest?.last_ts ? el('span', { className: 'chan-time', textContent: shortTime(latest.last_ts) }) : '');
       });
@@ -1024,7 +1025,6 @@
       const open = state.openDrafts.filter((d) => d.key === w.key).length;
       const sel = el('select', { className: 'mode', title: '이 대화 처리 방식', onclick: (e) => e.stopPropagation(), onchange: () => api.setWatchMode(w.key, sel.value) },
         ...Object.entries(MODE).map(([v, t]) => el('option', { value: v, textContent: t, selected: w.mode === v })));
-      // 제목: LLM이 붙인 주제, 없으면 첫 메시지 앞부분
       const people = w.participants ? JSON.parse(w.participants) : [];
       const isThreadRow = w.root_ts != null;
       const threadMeta = isThreadRow && w.reply_count != null
@@ -1052,11 +1052,18 @@
     }
 
     // 열린 대화를 Slack에서 다시 읽는 건 그 대화가 바뀌었을 때만. state:changed는 다른 대화·타이머 때문에도 자주 온다
-    let convCache = { key: null, sig: '', conv: null };
+    let convCache = { key: null, sig: '', conv: null, readTs: null };
+    // 화면에 띄운 메시지까지 읽음으로 남긴다. 창을 보고 있지 않으면 다시 볼 때(focus) 남긴다
+    function markSeen() {
+      const { key, readTs } = convCache;
+      if (key && key === selected && readTs && document.hasFocus()) api.markSeen(key, readTs).catch((err) => console.warn('읽음 표시 실패', err));
+    }
+    window.addEventListener('focus', markSeen);
     // 위로 스크롤해서 더 불러온 이전 메시지·초안. before: 다음에 불러올 기준 (undefined = 아직 안 불러옴, null = 더 없음). 대화를 바꾸면 비운다
     let older = { key: null, messages: [], drafts: [], before: undefined, loading: false };
     let keepFromBottom = null; // 이전 메시지를 위에 붙인 뒤 보던 자리를 그대로 두기 위한 아래로부터의 거리
-    const convSig = (key) => JSON.stringify([state.watches.find((w) => w.key === key), state.openDrafts.filter((d) => d.key === key)]);
+    // 읽음 표시(seen_ts·unread)만 바뀐 건 다시 읽지 않는다
+    const convSig = (key) => JSON.stringify([{ ...state.watches.find((w) => w.key === key), seen_ts: undefined, unread: undefined }, state.openDrafts.filter((d) => d.key === key)]);
 
     // 내가 속한 그룹 멘션 ID 목록 (트리거 판정용)
     const myGroups = () => { const g = state.settings?.mentionGroups; return g && g !== 'none' ? g.split(',').filter(Boolean) : []; };
@@ -1083,10 +1090,14 @@
       const sig = convSig(key);
       let conv = !refetch && convCache.key === key && convCache.sig === sig ? convCache.conv : null;
       if (!conv) {
+        const listTs = state.watches.find((w) => w.key === key)?.last_ts;
         try { conv = await api.getConversation(key); }
         catch (err) { if (key === selected) { $('detail').className = 'card empty'; $('detail').replaceChildren(String(err.message ?? err)); } return; }
         if (key !== selected) return; // 읽는 사이 다른 대화를 골랐다
-        convCache = { key, sig, conv };
+        // 마지막 메시지가 지워졌으면 목록의 last_ts가 더 뒤다. 둘 중 뒤쪽까지 읽은 것으로 본다
+        const readTs = [listTs, conv.messages.at(-1)?.ts].filter(Boolean).sort((a, b) => Number(a) - Number(b)).at(-1) ?? null;
+        convCache = { key, sig, conv, readTs };
+        markSeen();
       }
       if (older.key !== key) older = { key, messages: [], drafts: [], before: undefined, loading: false };
       const shownTs = new Set(conv.messages.map((m) => m.ts));

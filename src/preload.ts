@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('nunchi', {
   setWatchNote: (key: string, note: string | null) => ipcRenderer.invoke('watch:setNote', key, note),
   setChannelNote: (channel: string, note: string | null) => ipcRenderer.invoke('channel:setNote', channel, note),
   getConversation: (key: string) => ipcRenderer.invoke('conversation:get', key),
+  markSeen: (key: string, ts: string) => ipcRenderer.invoke('watch:seen', key, ts),
   getOlder: (key: string, before: string) => ipcRenderer.invoke('conversation:older', key, before),
   summarize: (key: string) => ipcRenderer.invoke('summary:run', key),
   summarizeStale: () => ipcRenderer.invoke('summary:runStale'),

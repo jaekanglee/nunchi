@@ -163,3 +163,11 @@ export function toBlocks(text: string): Block[] {
   });
   return out;
 }
+
+// 대화 제목용: 본문의 비어 있지 않은 첫 줄을 서식 기호 없이. 글이 없으면 [첨부]
+export function firstLine(text: string): string {
+  const b = toBlocks(text)[0];
+  if (!b) return '[첨부]';
+  const parts = b.type === 'list' ? b.items[0].parts : b.type === 'table' ? b.rows[0].flatMap((c) => [...c, { text: ' ' }]) : b.type === 'code' ? [{ text: b.text }] : b.parts;
+  return parts.map((p) => p.text).join('').trim().split('\n')[0].trim() || '[첨부]';
+}

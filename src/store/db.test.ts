@@ -159,6 +159,28 @@ test('목록에 답 필요 상태 포함', () => {
   assert.equal(s.listWatches()[0].reply_state, 'need');
 });
 
+test('안 읽음: 읽으면 풀리고 새 메시지가 오면 다시 안 읽음, 내 말·끈 대화는 제외', () => {
+  const s = openStore(':memory:');
+  s.addWatch('C1:1.0', 'C1', '1.0', 'link');
+  const unread = () => s.listWatches()[0].unread;
+  assert.equal(unread(), false); // 아직 메시지를 모름
+  s.setLastMessage('C1:1.0', '10.0', '지수', '이거 봐줄래요?');
+  assert.equal(unread(), true);
+  assert.equal(s.markSeen('C1:1.0', '10.0'), true);
+  assert.equal(unread(), false);
+  assert.equal(s.listWatches()[0].reply_state, 'unknown'); // 출근 때 처리할 대상은 그대로
+  assert.equal(s.markSeen('C1:1.0', '10.0'), false); // 바뀐 게 없으면 알리지 않는다
+  s.setLastMessage('C1:1.0', '11.0', '지수', '급해요');
+  assert.equal(unread(), true);
+  assert.equal(s.markSeen('C1:1.0', '9.0'), false); // 읽은 위치는 뒤로 가지 않는다
+  assert.equal(s.getWatch('C1:1.0')?.seen_ts, '10.0');
+  s.setWatchMode('C1:1.0', 'off');
+  assert.equal(unread(), false);
+  s.setWatchMode('C1:1.0', 'on');
+  s.setLastMessage('C1:1.0', '12.0', '나', '볼게요');
+  assert.equal(unread(), false);
+});
+
 test('badgeCount: 직접 확인·승인 대기 대화만 센다', () => {
   const states = ['urgent', 'need', 'need', 'auto', 'replied', 'none', 'unknown', 'off'] as const;
   assert.equal(badgeCount(states.map((reply_state) => ({ reply_state }))), 3);

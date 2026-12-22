@@ -153,6 +153,9 @@ async function boot() {
     store.setChannelNote(channel, note);
     onChange();
   });
+  ipcMain.handle('watch:seen', (_ev, key: string, ts: string) => {
+    if (store.markSeen(key, ts)) onChange();
+  });
   ipcMain.handle('conversation:get', async (_ev, key: string) => {
     const w = store.getWatch(key);
     if (!w) throw new Error('감시 중인 대화가 아닙니다');

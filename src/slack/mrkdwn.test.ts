@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inline, toBlocks, toParts } from './mrkdwn.js';
+import { firstLine, inline, toBlocks, toParts } from './mrkdwn.js';
 
 test('라벨 링크는 라벨을 보여주고 주소를 건다', () => {
   assert.deepEqual(toParts('이거 <https://a.com/x?y=1&amp;z=2|문서> 봐줘'), [
@@ -100,4 +100,12 @@ test('블록: 구분 줄이 있는 | 줄은 표, 없으면 문단', () => {
     { type: 'table', rows: [[[{ text: '이름' }], [{ text: '값' }]], [[{ text: 'a' }], [{ text: 'b', bold: true }]]] },
   ]);
   assert.deepEqual(toBlocks('| 그냥 |'), [{ type: 'p', parts: [{ text: '| 그냥 |' }] }]);
+});
+
+test('firstLine: 본문의 비어 있지 않은 첫 줄만, 서식 기호 없이', () => {
+  assert.equal(firstLine('\n*[ZOO] HOTFIX*\n• 일시 : 지금'), '[ZOO] HOTFIX');
+  assert.equal(firstLine('<https://a.com|문서> 봐주세요 &amp; 확인\n둘째 줄'), '문서 봐주세요 & 확인');
+  assert.equal(firstLine('• 문제: 느림\n• 원인: 모름'), '문제: 느림');
+  assert.equal(firstLine('```\nconst a = 1\nb\n```'), 'const a = 1');
+  assert.equal(firstLine(' \n'), '[첨부]');
 });
