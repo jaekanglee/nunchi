@@ -6,7 +6,8 @@ import path from 'node:path';
 const ROOT = path.join(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const css = read('static/tokens.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const html = read('static/index.html');
+// 화면을 이루는 파일 전부 (토큰 정의 파일은 뺀다)
+const ui = fs.readdirSync(path.join(ROOT, 'static'), { recursive: true, encoding: 'utf8' }).filter((f) => /\.(html|css|js)$/.test(f) && f !== 'tokens.css').map((f) => read(path.join('static', f))).join('\n');
 const tokens = new Map([...css.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 
 // 의미 토큰(light-dark)을 테마별 hex로 푼다
@@ -29,13 +30,13 @@ function contrast(a: string, b: string): number {
 
 test('디자인 토큰: 화면이 쓰는 변수는 모두 정의돼 있다', () => {
   const runtime = ['--side-w', '--sum-w']; // 드래그로 바꾸는 폭
-  const used = new Set([...(css + html).matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+  const used = new Set([...(css + ui).matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...used].filter((v) => !tokens.has(v) && !runtime.includes(v)), []);
 });
 
-test('디자인 토큰: index.html에 색상값·그라데이션·원시 토큰을 직접 쓰지 않는다', () => {
+test('디자인 토큰: 화면 파일에 색상값·그라데이션·원시 토큰을 직접 쓰지 않는다', () => {
   const direct = /#[0-9a-f]{3,8}\b(?=\s*[;,)}"'])|\b(?:rgba?|hsla?)\(|gradient\(|var\(--(?:gray|blue|red|green|amber)-/gi;
-  assert.deepEqual(html.match(direct) ?? [], []);
+  assert.deepEqual(ui.match(direct) ?? [], []);
 });
 
 test('디자인 토큰: 글자와 배경의 대비가 두 테마 모두 WCAG AA(4.5:1) 이상이다', () => {

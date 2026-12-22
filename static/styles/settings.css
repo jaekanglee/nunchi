@@ -1,0 +1,70 @@
+/* 첫 실행 설정 */
+#settings { position: fixed; inset: 0; z-index: 9; background: var(--color-bg); overflow: auto; padding: var(--space-48) var(--space-24) var(--space-48); -webkit-app-region: drag; }
+#settings[hidden] { display: none; }
+#archive { position: fixed; inset: 0; z-index: 10; background: var(--color-bg); overflow: auto; padding: var(--space-48) var(--space-24) var(--space-48); -webkit-app-region: drag; }
+#archive[hidden] { display: none; }
+#archive .wrap { max-width: 680px; margin: 0 auto; -webkit-app-region: no-drag; }
+#settings .wrap { max-width: 680px; margin: 0 auto; -webkit-app-region: no-drag; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-16); }
+.settings-head h1 { font-size: var(--text-display); line-height: 1.22; margin: 0; }
+.srow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-12) 0; border-top: 1px solid var(--color-border); }
+.hint + .srow { margin-top: var(--space-12); }
+.srow:first-of-type { margin-top: var(--space-12); }
+.srow > div { flex: 1; min-width: 0; }
+.srow small { display: block; color: var(--color-text-muted); font-size: var(--text-xs); margin-top: var(--space-2); }
+#settings .srow select { flex: none; min-width: 170px; font-family: inherit; font-size: var(--text-sm); border: 1px solid var(--color-border-strong); background: var(--color-bg); border-radius: var(--radius-md); padding: var(--space-8) var(--space-12); cursor: pointer; }
+#settings .numbox { display: flex; align-items: center; gap: var(--space-8); flex: none; color: var(--color-text-muted); }
+#settings .numbox input { width: 76px; border: 1px solid var(--color-border-strong); background: var(--color-bg); border-radius: var(--radius-md); padding: var(--space-8) var(--space-8); text-align: right; font: inherit; color: var(--color-text); }
+.presets { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: var(--space-4) 0 var(--space-8); }
+.presets button { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); border-radius: var(--radius-pill); padding: var(--space-4) var(--space-16); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.presets button.on { background: var(--color-action); border-color: var(--color-action); color: var(--color-on-action); }
+#settings .numbox input[type=time] { width: 130px; text-align: left; }
+/* 담당 업무·광고 주소 같은 글자 입력칸. 기본 흰 입력칸은 다크 모드에서 튀고 안내 문구가 흐려서 숫자칸과 같은 모양으로 */
+#settings input.input { flex: none; border: 1px solid var(--color-border-strong); background: var(--color-bg); border-radius: var(--radius-md); padding: var(--space-8) var(--space-12); font: inherit; font-size: var(--text-sm); color: var(--color-text); }
+#settings input.input::placeholder { color: var(--color-text-muted); opacity: 1; }
+#settings .menu { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); cursor: pointer; }
+#settings .menu:hover, #settings .menu:focus-visible { background: var(--color-surface-sunken); }
+#settings .menu h3 { margin-bottom: var(--space-4); }
+#settings .menu .chev { font-size: 22px; color: var(--color-text-muted); flex: none; }
+#settings .proj { border-top: 1px solid var(--color-border); padding-bottom: var(--space-12); }
+#settings .proj .srow { border-top: none; padding-bottom: var(--space-8); }
+#settings .kwrow { display: flex; align-items: flex-start; gap: var(--space-8); }
+#settings .kwrow > span { flex: none; font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); padding-top: var(--space-8); }
+#settings .kwrow .kwfield { flex: 1; min-width: 0; }
+/* 키워드 입력 (담당 업무·프로젝트 키워드·그룹 멘션 공용): 칩 + 입력칸 */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: 36px; border: 1px solid var(--color-border-strong); background: var(--color-bg); border-radius: var(--radius-md); padding: var(--space-4) var(--space-8); cursor: text; }
+.chips .chip { display: inline-flex; align-items: center; gap: var(--space-2); background: var(--color-selected); color: var(--color-text); border-radius: var(--radius-pill); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-12); font-size: var(--text-xs); font-weight: 600; }
+.chips.auto .chip { background: var(--color-surface-sunken); color: var(--color-text-muted); }
+.chips .chip button { border: 0; background: transparent; color: var(--color-text-muted); cursor: pointer; font-size: var(--text-md); line-height: 1; padding: 0 var(--space-8); border-radius: var(--radius-pill); }
+.chips .chip button:hover { color: var(--color-text); }
+.chips input { flex: 1; min-width: 140px; border: 0; background: transparent; font: inherit; font-size: var(--text-sm); color: var(--color-text); padding: var(--space-4) var(--space-4); }
+.chips input::placeholder { color: var(--color-text-muted); opacity: 1; }
+.kwnote { display: block; color: var(--color-text-muted); font-size: var(--text-xs); margin-top: var(--space-4); }
+.kwnote a { color: var(--color-accent); cursor: pointer; text-decoration: underline; }
+.settings-btn { display: inline-flex; align-items: center; gap: var(--space-8); font-weight: 600; }
+.settings-btn .gear { font-size: var(--text-lg); line-height: 1; }
+#setup { position: fixed; inset: 0; z-index: 10; background: var(--color-bg); overflow: auto; padding: var(--space-48) var(--space-24) var(--space-48); -webkit-app-region: drag; }
+#setup[hidden] { display: none; }
+#setup .wrap { max-width: 640px; margin: 0 auto; -webkit-app-region: no-drag; }
+#setup .hero { text-align: center; margin-bottom: var(--space-24); }
+#setup .hero img { width: 72px; height: 72px; }
+#setup .hero h1 { font-size: var(--text-display); line-height: 1.22; margin: var(--space-8) 0 var(--space-4); }
+.step { padding: var(--space-16) var(--space-16); margin-bottom: var(--space-12); }
+.step h3 { display: flex; align-items: center; gap: var(--space-12); margin: 0 0 var(--space-8); font-size: var(--text-lg); }
+.step .num { width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface-sunken); color: var(--color-text-muted); display: grid; place-items: center; font-size: var(--text-xs); flex: none; }
+.step.done .num { background: var(--color-success); color: var(--color-surface); }
+.step.done .num::after { content: "✓"; }
+.step.done .num span { display: none; }
+.step ol { margin: var(--space-8) 0 var(--space-12); padding-left: var(--space-20); color: var(--color-text-muted); }
+.step ol li { margin: var(--space-4) 0; }
+.step code { background: var(--color-surface-sunken); border-radius: var(--radius-sm); padding: 0 var(--space-4); font-size: var(--text-xs); }
+.step .field { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-8); }
+.step .field input, .step select.input { border: 1px solid var(--color-border-strong); background: var(--color-bg); border-radius: var(--radius-md); padding: var(--space-8) var(--space-12); font-family: var(--font-mono); font-size: var(--text-xs); }
+.step .row { display: flex; gap: var(--space-8); align-items: center; flex-wrap: wrap; }
+.step .result { font-size: var(--text-xs); }
+.step .result.ok { color: var(--color-success); }
+.step .result.err { color: var(--color-danger); }
+#learnLog { font: var(--text-xs)/1.5 var(--font-mono); background: var(--color-surface-sunken); border-radius: var(--radius-md); padding: var(--space-8) var(--space-12); max-height: 140px; overflow: auto; white-space: pre-wrap; margin-top: var(--space-8); }
+#learnLog:empty { display: none; }
+#setup .go { width: 100%; min-height: var(--control-lg); font-size: var(--text-lg); font-weight: 700; margin-top: var(--space-4); }
+#mName { width: 100%; border: 1px solid var(--color-border-strong); background: var(--color-surface); border-radius: var(--radius-md); padding: var(--space-8) var(--space-12); }

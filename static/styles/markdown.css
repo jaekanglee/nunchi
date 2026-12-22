@@ -1,0 +1,15 @@
+/* 마크다운: 블록 사이 간격, 제목·코드·인용·목록·표. 색은 말풍선 글자색(currentColor)을 따른다 */
+.md > * { margin: 0; }
+.md > * + * { margin-top: var(--space-8); }
+.md .md-h { font-weight: 700; }
+.md .md-h.h1 { font-size: 1.25em; }
+.md .md-h.h2 { font-size: 1.15em; }
+.md .md-h.h3 { font-size: 1.05em; }
+.md pre { background: var(--color-bg); color: var(--color-text); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-8) var(--space-12); overflow-x: auto; white-space: pre; font: var(--text-xs)/1.5 var(--font-mono); }
+.md code, .summary code { font: .92em var(--font-mono); background: color-mix(in srgb, currentColor 12%, transparent); border-radius: var(--radius-sm); padding: 0 var(--space-4); }
+.md blockquote { border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent); padding-left: var(--space-12); }
+.md .md-li { display: flex; gap: var(--space-8); }
+.md .md-mk { flex: none; }
+.md .md-table { overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: var(--text-xs); }
+.md th, .md td { border: 1px solid color-mix(in srgb, currentColor 22%, transparent); padding: var(--space-4) var(--space-8); text-align: left; vertical-align: top; }

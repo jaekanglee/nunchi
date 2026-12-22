@@ -206,7 +206,7 @@ Slack ──Socket Mode──▶ gateway ──▶ engine ──▶ store (SQLit
 |---|---|
 | Electron main (`main.ts`) | 창, 메뉴, IPC 핸들러 등록, 엔진 시작. 화면이 뜨자마자 상태를 요청하므로 IPC를 먼저 등록하고, 토큰과 말투 데이터가 준비되면 Slack에 연결합니다 |
 | preload (`preload.ts`) | `contextIsolation` 아래에서 렌더러에 `window.nunchi` API만 노출합니다 |
-| 렌더러 (`static/index.html`) | 프레임워크 없는 단일 HTML. `state:changed` 이벤트를 받으면 상태를 다시 읽어 그립니다 |
+| 렌더러 (`static/index.html`) | 프레임워크·빌드 없는 HTML. 스타일은 `static/styles/`, 스크립트는 `static/js/`에 영역별로 나눠 둡니다. `state:changed` 이벤트를 받으면 상태를 다시 읽어 그립니다 |
 | gateway | Bolt Socket Mode 연결. `ignoreSelf: false`라서 내 메시지도 받습니다(내가 직접 답했는지 알아야 하므로) |
 | engine | 이벤트 → 감시 등록 → 판단 대기 → 판단 → 초안 → 정책 결정 → 알림·자동 전송을 조율합니다 |
 | store | `node:sqlite` 기반 저장소. 앱과 `ctl`이 같은 DB를 WAL 모드로 동시에 씁니다 |
@@ -266,7 +266,9 @@ Slack ──Socket Mode──▶ gateway ──▶ engine ──▶ store (SQLit
 ├── slack-manifest.yaml     기본 옵션의 Slack 앱 매니페스트
 ├── DESIGN.md               디자인 규칙 (색·글자·컴포넌트)
 ├── static/tokens.css       디자인 토큰 (값의 정본)
-├── static/index.html       렌더러 UI (HTML+CSS+JS 한 파일)
+├── static/index.html       렌더러 뼈대. 스타일·스크립트를 읽는 순서가 여기 있다
+├── static/styles/          영역별 CSS (components.css에 버튼·목록 행·배지)
+├── static/js/              영역별 스크립트 (전역 범위를 함께 쓰므로 읽는 순서를 지킨다)
 └── src/
     ├── main.ts             Electron main. 창·메뉴·IPC
     ├── preload.ts          렌더러에 노출하는 API
@@ -474,7 +476,7 @@ npm run persona:collect  # 말투 수집만 따로 (.env 토큰 사용)
 npm run persona:analyze  # 말투 분석만 따로
 ```
 
-- TypeScript는 `dist/`로 컴파일됩니다. 렌더러(`static/index.html`)는 빌드 없이 그대로 로드되지만, 바꾸면 앱을 다시 띄워야 반영됩니다.
+- TypeScript는 `dist/`로 컴파일됩니다. 렌더러(`static/`)는 빌드 없이 그대로 로드되지만, 바꾸면 앱을 다시 띄워야 반영됩니다.
 - 테스트는 순수 로직(라우터, 정책, 프롬프트, 스토어, 매니페스트, 링크 파싱 등)을 `:memory:` SQLite로 검증합니다. Electron과 Slack 연결이 필요한 부분(IPC, 화면)은 직접 앱을 띄워 확인해야 합니다.
 - 새 설정을 추가하려면 `src/ctl/settings.ts`의 `SETTINGS`에 정의를 넣으세요. 앱, 설정 화면 검증, `ctl`이 같이 씁니다.
 - 새 권한을 추가하려면 `src/slack/manifest.ts`의 `SCOPES`에 넣으세요. 매니페스트와 권한 설명이 함께 바뀝니다.

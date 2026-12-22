@@ -1,5 +1,5 @@
 /* 눈치 디자인 토큰. 값의 정본은 이 파일이고, 쓰는 규칙은 DESIGN.md에 있다.
-   화면(index.html)은 의미 토큰(--color-*)만 쓰고 원시 토큰(--gray-* 등)은 직접 쓰지 않는다. */
+   화면은 의미 토큰(--color-*)만 쓰고 원시 토큰(--gray-* 등)은 직접 쓰지 않는다. */
 :root {
   color-scheme: light dark;
 
