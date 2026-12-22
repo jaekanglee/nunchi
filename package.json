@@ -5,6 +5,7 @@
   "main": "dist/main.js",
   "scripts": {
     "test": "tsc && node --test \"dist/**/*.test.js\"",
+    "test:ui": "tsc && electron test-ui/typing.js",
     "build": "tsc",
     "start": "node bin/nunchi.js dev",
     "send-as-me": "tsc && node dist/scripts/send-as-me.js",

@@ -475,6 +475,7 @@ nunchi drafts           # 처리 필요 초안 본문
 npm start                # 빌드 + Electron 실행
 npm run build            # tsc만
 npm test                 # 빌드 + 단위 테스트 (node --test)
+npm run test:ui          # 빌드 + 한글 빠른 입력 화면 테스트 (가짜 데이터, 창·Slack 없이)
 npm run persona:collect  # 말투 수집만 따로 (.env 토큰 사용)
 npm run persona:analyze  # 말투 분석만 따로
 ```

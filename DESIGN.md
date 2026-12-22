@@ -109,4 +109,4 @@ OS 설정을 따른다. 의미 토큰은 `light-dark()`로 두 값을 함께 갖
 
 1. 화면(`static/styles/`, `static/js/`, `static/index.html`)에는 `--color-*` 의미 토큰만 쓴다. 공용 컴포넌트는 `static/styles/components.css`에 있다. 색상값과 `--gray-*` 같은 원시 토큰을 직접 쓰면 테스트가 실패한다.
 2. 색을 바꾸면 `static/tokens.css`와 이 문서의 `colors`를 함께 고친다.
-3. `npm test`를 돌리고, 라이트와 다크를 모두 눈으로 확인한다.
+3. `npm test`를 돌리고(답장 칸을 고쳤으면 `npm run test:ui`도), 라이트와 다크를 모두 눈으로 확인한다.

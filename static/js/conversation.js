@@ -65,7 +65,14 @@ async function renderDetail(refetch = false) {
   if (!conv) {
     const listTs = state.watches.find((w) => w.key === key)?.last_ts;
     try { conv = await api.getConversation(key); }
-    catch (err) { if (key === selected) { $('detail').className = 'card empty'; $('detail').replaceChildren(String(err.message ?? err)); } return; }
+    catch (err) {
+      if (key !== selected) return;
+      // 이미 열어 둔 대화를 다시 읽다 실패한 것이면 쓰던 글이 사라지지 않게 화면을 그대로 둔다
+      if ($('detail').dataset.key === key && document.querySelector('#detail .composer')) { if (refetch) toast(errText(err), 'err'); return; }
+      $('detail').className = 'card empty';
+      $('detail').replaceChildren(String(err.message ?? err));
+      return;
+    }
     if (key !== selected) return; // 읽는 사이 다른 대화를 골랐다
     // 마지막 메시지가 지워졌으면 목록의 last_ts가 더 뒤다. 둘 중 뒤쪽까지 읽은 것으로 본다
     const readTs = [listTs, conv.messages.at(-1)?.ts].filter(Boolean).sort((a, b) => Number(a) - Number(b)).at(-1) ?? null;
@@ -83,9 +90,6 @@ async function renderDetail(refetch = false) {
   const nodes = timelineNodes(key, messages, drafts, conv.me);
   // 다시 그릴 때 스크롤 위치 유지: 맨 아래를 보고 있었으면 새 메시지를 따라가고, 위를 읽고 있었으면 그대로
   const prevTl = document.querySelector('#detail .timeline');
-  // 다시 그려도 커서와 포커스는 그대로 (쓰던 내용은 typing에 있다)
-  const prevBox = document.querySelector('#detail .composer textarea');
-  const hadFocus = prevBox && document.activeElement === prevBox ? [prevBox.selectionStart, prevBox.selectionEnd] : null;
   const sameConv = $('detail').dataset.key === selected;
   const atBottom = !prevTl || prevTl.scrollHeight - prevTl.scrollTop - prevTl.clientHeight < 40;
   // 화면에서 떼어 낸 요소의 scrollTop은 0이라서 바꾸기 전에 읽어 둔다
@@ -95,12 +99,18 @@ async function renderDetail(refetch = false) {
   const tl = el('div', { className: 'timeline' }, ...nodes.root, more, ...nodes.items);
   tl.onscroll = () => { if (tl.scrollTop < 40 && before) loadOlder(key, before); };
   renderSummary(key, conv.summary);
-  $('detail').className = 'card tl-card';
-  $('detail').dataset.key = key;
-  const box = composer(key, conv.messages);
-  acceptDrops($('detail'), key);
-  $('detail').replaceChildren(tl, box);
-  if (sameConv && hadFocus) { const ta = box.querySelector('textarea'); ta.focus(); ta.setSelectionRange(...hadFocus); }
+  let box = sameConv && document.querySelector('#detail .composer');
+  if (box) {
+    box.update(conv.messages);
+    prevTl.replaceWith(tl);
+  } else {
+    $('detail').className = 'card tl-card';
+    $('detail').dataset.key = key;
+    box = composer(key);
+    box.update(conv.messages);
+    acceptDrops($('detail'), key);
+    $('detail').replaceChildren(tl, box);
+  }
   tl.scrollTop = keepFromBottom !== null ? tl.scrollHeight - keepFromBottom : sameConv && !atBottom ? prevTop : tl.scrollHeight;
   keepFromBottom = null;
 }

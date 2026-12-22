@@ -22,9 +22,10 @@ function renderTop() {
 // state:changed가 몰려 와도 한 번에 하나씩만 그린다. 그리는 동안 온 알림은 끝난 뒤 한 번으로 합친다
 let refreshing = false;
 let refreshAgain = false;
-// 한글 조합 중에 입력칸을 새로 그리면 조합이 끊겨 자모가 깨진다. 조합이 끝날 때까지 그리기를 미룬다
+// 한글 조합 중에 입력칸을 새로 그리면 조합이 끊겨 자모가 깨진다. 조합이 끝날 때까지 그리기를 미룬다.
+// 답장 칸은 다시 그려도 입력칸을 그대로 두므로 미루지 않는다 (조합을 멈춘 채여도 새 메시지가 보인다)
 let composing = false;
-document.addEventListener('compositionstart', () => { composing = true; }, true);
+document.addEventListener('compositionstart', (e) => { composing = !e.target.closest('.composer'); }, true);
 document.addEventListener('compositionend', () => { composing = false; if (refreshAgain) void refresh(); }, true);
 async function refresh() {
   if (composing) { refreshAgain = true; return; }
