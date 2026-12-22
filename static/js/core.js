@@ -59,20 +59,6 @@ const shortTime = (ts) => {
 };
 const fullTime = (ts) => new Date(Number(ts) * 1000).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-// 떠 있는 작은 목록 (참여자 등). 바깥을 누르거나 Esc, 스크롤하면 닫힌다
-function showPop(anchor, title, items) {
-  const pop = $('pop');
-  pop.replaceChildren(el('div', { className: 'pop-title', textContent: `${title} ${items.length}` }), ...items.map((t) => el('div', { className: 'pop-item', textContent: t })));
-  pop.hidden = false;
-  const r = anchor.getBoundingClientRect();
-  const top = Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 8);
-  pop.style.left = `${Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)}px`;
-  pop.style.top = `${Math.max(8, top)}px`;
-}
-const hidePop = () => ($('pop').hidden = true);
-document.addEventListener('click', (e) => { if (!$('pop').contains(e.target)) hidePop(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePop(); });
-$('watches').addEventListener('scroll', hidePop);
 
 const avatar = (text) => {
   const s = (text ?? '?').replace(/^[#@\s]+/, '');

@@ -62,10 +62,7 @@ function renderWatches() {
   });
   $('channelList').replaceChildren(...chanRows);
   const active = activeChan ? byChan.get(activeChan) : null;
-  $('bodyHead').replaceChildren(...(active ? [
-    el('span', { textContent: `${active.name}의 본문` }),
-    badge('count', active.list.length),
-  ] : []));
+  $('bodyHead').textContent = active ? `${active.name}의 본문` : '';
   $('watches').replaceChildren(...(active ? active.list.map(watchRow) : []));
 }
 function renameInput(w) {
@@ -94,7 +91,7 @@ function watchRow(w) {
   const timer = judgeTimer(w.key);
   // 판단을 기다리는 중이면 '판단 전' 대신 남은 시간만 보인다
   const reply = timer && w.reply_state === 'unknown' ? '' : badge(...REPLY[w.reply_state]);
-  const tip = [w.title, w.first_ts ? `${fullTime(w.first_ts)} 시작` : ''].filter(Boolean).join('\n');
+  const tip = [w.title, w.first_ts ? `${fullTime(w.first_ts)} 시작` : '', people.length ? `참여자: ${people.join(', ')}` : ''].filter(Boolean).join('\n');
   return el('div', {
     className: `item watch ${w.unread ? 'new' : ''} ${w.key === selected ? 'selected' : ''} ${w.mode === 'off' ? 'off' : ''}`,
     onclick: () => select(w.key),
@@ -107,7 +104,6 @@ function watchRow(w) {
     el('div', { className: 'last', textContent: w.last_ts ? `${w.last_name}: ${w.last_text}` : '아직 읽지 않음' }),
     el('div', { className: 'info' }, reply, timer,
       w.root_ts != null && w.reply_count ? el('span', { textContent: `댓글 ${w.reply_count}` }) : '',
-      people.length ? el('button', { className: 'people', textContent: `참여자 ${people.length}`, onclick: (e) => { e.stopPropagation(); showPop(e.currentTarget, '참여자', people); } }) : '',
       w.summary_state === 'none' ? '' : el('span', { className: `sum-note ${w.summary_state}`, textContent: SUMMARY[w.summary_state][1], title: SUMMARY[w.summary_state][2] ?? '' }),
       sel));
 }
