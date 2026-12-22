@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('nunchi', {
   summarizeStale: () => ipcRenderer.invoke('summary:runStale'),
   clockIn: () => ipcRenderer.invoke('work:clockIn'),
   addLink: (url: string) => ipcRenderer.invoke('link:add', url),
+  holdDraft: (id: number) => ipcRenderer.invoke('draft:hold', id),
   sendDraft: (id: number, text: string) => ipcRenderer.invoke('draft:send', id, text),
   reply: (key: string, text: string, files: { name: string; path?: string; data?: Uint8Array }[] = []) => ipcRenderer.invoke('message:reply', key, text, files),
   react: (key: string, ts: string, name: string, on: boolean) => ipcRenderer.invoke('message:react', key, ts, name, on),

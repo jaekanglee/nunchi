@@ -15,22 +15,26 @@ async function toggleReaction(key, m, name, on) {
   m.reactions = list.filter((x) => x.count > 0);
   renderDetail();
 }
-function reactionRow(key, m) {
+// 달린 리액션 줄과, 마우스를 올리면 말풍선 모서리에 뜨는 고르기. 고르기는 자리를 차지하지 않는다
+function reactions(key, m) {
   const ok = canReact();
   const chips = (m.reactions ?? []).map((r) => el('button', {
     className: `react ${r.mine ? 'mine' : ''}`, textContent: `${emojiOf(r.name)} ${r.count}`, disabled: !ok,
     title: ok ? `:${r.name}: ${r.mine ? '떼기' : '달기'}` : `:${r.name}:`, onclick: () => toggleReaction(key, m, r.name, !r.mine),
   }));
-  if (!ok) return chips.length ? el('div', { className: 'reacts' }, ...chips) : '';
-  const pick = el('span', { className: 'react-pick', hidden: true }, ...QUICK.map(([name, e]) => el('button', { textContent: e, title: `:${name}:`,
-    onclick: () => { pick.hidden = true; toggleReaction(key, m, name, true); } })));
-  const add = el('button', { className: 'react react-add', textContent: '☺＋', title: '리액션 달기',
-    onclick: () => { pick.hidden = !pick.hidden; add.classList.toggle('open', !pick.hidden); } });
-  return el('div', { className: 'reacts' }, ...chips, add, pick);
+  return [
+    chips.length ? el('div', { className: 'reacts' }, ...chips) : '',
+    ok ? el('div', { className: 'react-pick' }, ...QUICK.map(([name, e]) => el('button', { textContent: e, title: `:${name}:`, onclick: () => toggleReaction(key, m, name, true) }))) : '',
+  ];
 }
 
-// 직접 답장: Enter로 보내기, Shift+Enter는 줄바꿈. 이미지 붙여넣기·파일 끌어다 놓기·📎로 첨부
+// 답장 칸은 하나다. 열린 초안이 있으면 미리 채워 두고, 고쳐 보내거나 지우고 직접 쓴다
+// Enter로 보내기, Shift+Enter는 줄바꿈. 이미지 붙여넣기·파일 끌어다 놓기·📎로 첨부
+// 내가 손댄 글만 여기에 둔다 { text, draftId }. draftId: 고치기 시작한 초안 (처음부터 직접 썼으면 null)
 const typing = {};
+const sending = new Set(); // 보내는 중인 대화. 화면을 다시 그려도 두 번 눌리지 않게 한다
+// 손대기 시작하면 예약된 자동 전송을 멈춘다. 고치는 사이 원문이 나가지 않게
+const holdDraft = (key) => { const d = openDraftOf(key); if (d?.status === 'scheduled') api.holdDraft(d.id).catch((err) => toast(errText(err), 'err')); };
 const attached = {}; // 대화별 첨부 { name, size, path?, file?, preview? }. 화면을 다시 그려도 남는다
 const canAttach = () => state.scopes?.includes('files:write');
 const NO_FILES = '파일 첨부 권한(files:write)이 없습니다. Slack 연결 가이드에서 매니페스트를 다시 만들어 앱에 반영하고 재설치하세요';
@@ -44,6 +48,7 @@ function addAttachments(key, items) {
   if (!items.length) return;
   if (!canAttach()) return toast(NO_FILES, 'err');
   attached[key] = [...(attached[key] ?? []), ...items];
+  holdDraft(key);
   renderAttachments(key);
 }
 function dropAttachments(key, items = attached[key] ?? []) {
@@ -77,28 +82,52 @@ function keepBottom(fn) {
   fn();
   if (stick) tl.scrollTop = tl.scrollHeight;
 }
-function composer(key) {
-  const ta = el('textarea', { rows: 1, value: typing[key] ?? '', placeholder: '직접 답장 쓰기 (Enter 보내기 · Shift+Enter 줄바꿈 · 이미지 붙여넣기·파일 끌어다 놓기)' });
-  const grow = () => keepBottom(() => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; });
-  const send = el('button', { className: 'btn primary', textContent: '보내기' });
-  send.onclick = () => {
-    const text = ta.value.trim();
-    const items = [...(attached[key] ?? [])];
-    if (!text && !items.length) return;
-    act(send, '보내는 중…', async () => {
+async function sendReply(key, d) {
+  const mine = typing[key];
+  const text = (mine?.text ?? d?.draft_text ?? '').trim();
+  const items = [...(attached[key] ?? [])];
+  if (sending.has(key) || (!text && !items.length)) return;
+  const hadFocus = document.activeElement === document.querySelector('#detail .composer textarea');
+  sending.add(key);
+  busy(1);
+  void renderDetail();
+  try {
+    // 초안을 그대로·고쳐서 보내면 초안을 보낸 것으로 남긴다. 첨부가 있거나 처음부터 직접 쓴 글은 일반 답장이고, 열린 초안은 무효가 된다
+    if (d && !items.length && (!mine || mine.draftId === d.id)) await api.sendDraft(d.id, text);
+    else {
       const files = await Promise.all(items.map(async (a) => (a.path ? { name: a.name, path: a.path } : { name: a.name, data: new Uint8Array(await a.file.arrayBuffer()) })));
       await api.reply(key, text, files);
-      // 보내는 사이 화면을 다시 그렸을 수 있어 지금 떠 있는 입력창을 비운다
-      typing[key] = '';
-      dropAttachments(key, items);
-      const cur = $('detail').dataset.key === key && document.querySelector('#detail .composer textarea');
-      if (cur) { cur.value = ''; cur.style.height = 'auto'; }
-      toast('보냈습니다');
-    });
+    }
+    delete typing[key];
+    dropAttachments(key, items);
+    toast('보냈습니다');
+  } catch (err) { toast(errText(err), 'err'); }
+  finally { sending.delete(key); busy(-1); }
+  await refresh();
+  if (selected !== key) return;
+  await renderDetail();
+  if (hadFocus) document.querySelector('#detail .composer textarea')?.focus();
+}
+function composer(key, messages) {
+  const d = openDraftOf(key);
+  const mine = typing[key];
+  const wait = sending.has(key);
+  const ta = el('textarea', { rows: 1, value: mine?.text ?? d?.draft_text ?? '', disabled: wait, placeholder: '답장 쓰기' });
+  const grow = () => keepBottom(() => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; });
+  const send = wait ? loadingButton('보내는 중…', 'btn primary') : el('button', { className: 'btn primary', textContent: '보내기', onclick: () => sendReply(key, d) });
+  // 내가 쓰던 글이 있으면 새 초안이 와도 덮어쓰지 않고, 바꿀지 고르게 한다. 초안을 다 지웠을 때 되돌리는 버튼도 된다
+  const swap = el('button', { className: 'btn ghost', textContent: 'AI 초안 넣기', title: d?.draft_text ?? '', onclick: () => { delete typing[key]; renderDetail(); } });
+  const syncSwap = () => { swap.hidden = !(d?.draft_text && typing[key] && typing[key].draftId !== d.id); };
+  syncSwap();
+  ta.oninput = () => {
+    const base = typing[key] ? typing[key].draftId : d?.id ?? null;
+    typing[key] = { text: ta.value, draftId: ta.value || !d?.draft_text ? base : null };
+    holdDraft(key);
+    syncSwap();
+    grow();
   };
-  ta.oninput = () => { typing[key] = ta.value; grow(); };
   // 한글 조합 중 Enter는 글자 확정이라 보내지 않는다
-  ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send.click(); } };
+  ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendReply(key, d); } };
   // 붙여넣기 이벤트에는 Finder에서 여러 개 복사한 파일 중 첫 파일만 와서, 경로 목록은 OS 클립보드에서 다시 읽는다
   ta.onpaste = (e) => {
     const d = e.clipboardData;
@@ -111,6 +140,22 @@ function composer(key) {
   const clip = el('button', { className: 'tool', textContent: '📎', title: canAttach() ? '파일 첨부' : NO_FILES, disabled: !canAttach(), onclick: () => picker.click() });
   const emoji = state.emojiPanel ? el('button', { className: 'tool', textContent: '😀', title: '이모지 (:smile: 처럼 써도 Slack이 바꿔 줍니다)',
     onclick: () => { ta.focus(); api.showEmojiPanel(); } }) : '';
+  const draftActions = isBusy('drafting', key)
+    ? [loadingButton('초안 쓰는 중…', 'btn ghost')]
+    : d ? [
+        el('button', { className: 'btn ghost', textContent: '무시', title: '이 초안을 보내지 않고 닫습니다', onclick: (e) => act(e.currentTarget, '처리 중…', async () => {
+          await api.ignoreDraft(d.id);
+          if (typing[key]?.draftId === d.id) delete typing[key];
+          void renderDetail();
+        }) }),
+        el('button', { className: 'btn ghost', textContent: '코드 보고 다시 쓰기', title: 'AI 설정의 내 프로젝트 폴더에서 코드를 읽고 초안을 다시 씁니다 (1~3분)',
+          onclick: (e) => act(e.currentTarget, '코드 읽는 중… (1~3분)', async () => { await api.requestDraft(key, '', true); toast('코드를 보고 초안을 다시 썼습니다'); }) }),
+      ]
+    : [el('button', { className: 'btn ghost', textContent: 'AI 초안 쓰기', title: '내 말투로 답장 초안을 씁니다 (20~40초)',
+        onclick: (e) => act(e.currentTarget, '초안 쓰는 중… (20~40초)', async () => { await api.requestDraft(key, draftHint(key)); toast('초안을 썼습니다. 확인하고 보내세요'); }) })];
+  const newer = d ? messages.filter((m) => Number(m.ts) > Number(d.basis_ts)).length : 0;
   requestAnimationFrame(() => { grow(); renderAttachments(key); });
-  return el('div', { className: 'composer-wrap' }, el('div', { className: 'attachments' }), el('div', { className: 'composer' }, picker, el('div', { className: 'input' }, ta, el('div', { className: 'tools' }, clip, emoji)), send));
+  return el('div', { className: 'composer' }, picker, d ? draftBar(d, newer) : '', el('div', { className: 'attachments' }),
+    el('div', { className: 'input' }, ta, el('div', { className: 'tools' }, clip, emoji)),
+    el('div', { className: 'actions' }, ...draftActions, swap, el('span', { className: 'hint', textContent: 'Enter 보내기 · Shift+Enter 줄바꿈' }), send));
 }

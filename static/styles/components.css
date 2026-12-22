@@ -8,7 +8,7 @@
 
 .btn[hidden] { display: none; }
 
-/* 공용: 목록 행. 채널·DM 이름(.chan-row), 대화(.watch), 처리 필요(.irow)가 함께 쓴다 */
+/* 공용: 목록 행. 채널·DM 이름(.chan-row)과 대화·처리 필요(.watch)가 함께 쓴다 */
 .item { padding: var(--space-12); border-radius: var(--radius-md); cursor: pointer; }
 .item:hover { background: var(--color-surface-sunken); }
 .item.selected { background: var(--color-selected); }
@@ -25,5 +25,4 @@
 .badge.unread { background: var(--color-accent); color: var(--color-on-accent); }
 .badge.pending { outline: 1px dashed var(--color-border-strong); outline-offset: -1px; color: var(--color-text-muted); }
 .badge.count, .badge.unread { border-radius: var(--radius-pill); padding-block: 0; }
-.item.selected .badge.neutral, .item.selected .badge.strong, .summary .badge.neutral { background: var(--color-surface); }
-.summary .badge { flex: 0 1 auto; white-space: normal; }
+.item.selected .badge.neutral, .item.selected .badge.strong { background: var(--color-surface); }

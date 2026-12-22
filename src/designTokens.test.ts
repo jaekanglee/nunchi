@@ -29,7 +29,7 @@ function contrast(a: string, b: string): number {
 }
 
 test('디자인 토큰: 화면이 쓰는 변수는 모두 정의돼 있다', () => {
-  const runtime = ['--side-w', '--sum-w']; // 드래그로 바꾸는 폭
+  const runtime = ['--side-w']; // 드래그로 바꾸는 폭
   const used = new Set([...(css + ui).matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...used].filter((v) => !tokens.has(v) && !runtime.includes(v)), []);
 });

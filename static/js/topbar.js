@@ -65,9 +65,6 @@ async function refreshNow() {
     el('div', {}, el('b', { textContent: label })))));
   renderRiskPresets();
   renderRiskZones();
-  $('inboxCount').textContent = state.openDrafts.length;
-  $('inboxSec').classList.toggle('collapsed', inboxCollapsed);
-  $('inbox').replaceChildren(...(state.openDrafts.length ? state.openDrafts.map(inboxRow) : [el('div', { className: 'card empty', style: 'padding:var(--space-12)', textContent: '처리할 초안이 없습니다 🎉' })]));
   if (!renaming) renderWatches();
   tick();
   if (!$('archive').hidden) renderArchive();
@@ -75,8 +72,6 @@ async function refreshNow() {
 }
 
 makeResizer($('sideDivider'), '--side-w', 340, 240, (x) => x, () => Math.min(560, window.innerWidth - 520));
-let inboxCollapsed = false;
-$('inboxToggle').onclick = () => { inboxCollapsed = !inboxCollapsed; $('inboxSec').classList.toggle('collapsed', inboxCollapsed); };
 // 새 연결도 멈출 수 있어서 버튼을 잠그지 않는다. 연결 중에 또 누르면 새 시도가 이기고, 멈춰 있던 시도는 나중에 붙어도 버린다
 const reconnectSlack = async () => {
   toast('Slack에 다시 연결합니다');

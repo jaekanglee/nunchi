@@ -14,18 +14,44 @@ const convSig = (key) => JSON.stringify([{ ...state.watches.find((w) => w.key ==
 
 // 내가 속한 그룹 멘션 ID 목록 (트리거 판정용)
 const myGroups = () => { const g = state.settings?.mentionGroups; return g && g !== 'none' ? g.split(',').filter(Boolean) : []; };
-// 이 메시지가 나를 불렀는지 (트레이거 강조용): 나·내 그룹·전체 멘션
+// 이 메시지가 나를 불렀는지 (트리거 강조용): 나·내 그룹·전체 멘션
 const isTrigger = (m, me) => { const ms = m.mentions ?? []; return ms.includes(me) || ms.some((x) => myGroups().includes(x) || x.startsWith('!')); };
-// 메시지 말풍선 하나. trigger면 "이 메시지에서 불림" 배지를 붙인다 (스레드 댓글 레일에서만)
-function msgNode(key, m, me, sentTs, trigger = false) {
+const GROUP_SEC = 300; // 같은 사람이 이 안에 이어 쓴 메시지는 이름을 다시 쓰지 않는다
+// 메시지 하나. cont: 앞 메시지에 이어짐. 스레드 본문은 카드로 그린다
+function msgNode(key, m, me, sentTs, cont) {
   const mine = m.user === me;
-  return el('div', { className: `msg ${mine ? 'mine' : ''} ${trigger ? 'trigger' : ''}` },
-    el('div', { className: 'who' },
+  const trigger = !m.is_root && isTrigger(m, me);
+  return el('div', { className: `msg ${mine ? 'mine' : ''} ${m.is_root ? 'root' : ''} ${cont ? 'cont' : ''}` },
+    cont && !trigger ? '' : el('div', { className: 'who' },
       el('b', { textContent: mine ? '나' : m.name }),
-      trigger ? badge('danger', '이 메시지에서 불림') : '',
-      `${sentTs.has(m.ts) ? '눈치가 보냄 · ' : ''}${time(m.ts)}`),
-    el('div', { className: 'text md' }, ...m.blocks.map(blockNode)),
-    reactionRow(key, m));
+      el('span', { textContent: `${sentTs.has(m.ts) ? '눈치가 보냄 · ' : ''}${m.is_root ? fullTime(m.ts) : clock(m.ts)}`, title: time(m.ts) }),
+      trigger ? badge('danger', '나를 부름') : ''),
+    el('div', { className: 'text md', title: time(m.ts) }, ...m.blocks.map(blockNode)),
+    ...reactions(key, m));
+}
+// 처리한 초안 기록. 대화를 밀어내지 않게 한 줄로 두고 누르면 펼친다
+const draftEvent = (d) => fold(`event:${d.id}`, 'event', [`🤖 ${STATUS[d.status]} · ${d.category}`],
+  el('div', { textContent: `위험 ${d.risk} · ${d.reason}` }),
+  d.draft_text ? el('div', { className: 'md' }, ...d.blocks.map(blockNode)) : '');
+// 메시지와 처리한 초안을 시간순으로 놓고 날짜선과 연속 메시지 묶음을 만든다. 열린 초안은 입력칸에 있다
+function timelineNodes(key, messages, drafts, me) {
+  const sentTs = new Set(drafts.map((d) => d.sent_ts).filter(Boolean));
+  const items = [
+    ...messages.filter((m) => !m.is_root).map((m) => ({ t: Number(m.ts) * 1000, m })),
+    ...drafts.filter((d) => !OPEN.includes(d.status)).map((d) => ({ t: d.created_at, d })),
+  ].sort((a, b) => a.t - b.t);
+  const out = [];
+  let day = '', prev = null;
+  for (const { t, m, d } of items) {
+    const today = new Date(t).toDateString();
+    if (today !== day) { out.push(el('div', { className: 'line', textContent: dayText(t / 1000) })); day = today; prev = null; }
+    if (d) { out.push(draftEvent(d)); prev = null; continue; }
+    out.push(msgNode(key, m, me, sentTs, prev?.user === m.user && Number(m.ts) - Number(prev.ts) < GROUP_SEC && sentTs.has(m.ts) === sentTs.has(prev.ts)));
+    prev = m;
+  }
+  const root = messages.find((m) => m.is_root);
+  if (!root) return { root: [], items: out };
+  return { root: [msgNode(key, root, me, sentTs, false), el('div', { className: 'line', textContent: `댓글 ${root.reply_count ?? messages.length - 1}개` })], items: out };
 }
 
 // Slack 메시지와 눈치 기록을 시간순으로 합친다. refetch: 바뀐 게 없어도 다시 읽는다 (대화를 눌렀을 때)
@@ -54,93 +80,29 @@ async function renderDetail(refetch = false) {
   // 다음 기준: 불러온 적 없으면 지금 보이는 가장 오래된 메시지(스레드 본문 제외)
   const rootTs = state.watches.find((w) => w.key === key)?.root_ts;
   const before = older.before !== undefined ? older.before : conv.messages.find((m) => m.ts !== rootTs)?.ts ?? null;
-  const sentTs = new Set(drafts.map((d) => d.sent_ts).filter(Boolean));
-  const draftNode = (d) => OPEN.includes(d.status) ? draftCard(d)
-    : el('div', { className: 'event' }, `🤖 ${STATUS[d.status]} · ${d.category} · 위험 ${d.risk} — ${d.reason}`,
-      d.draft_text ? el('div', { className: 'md' }, el('div', { textContent: '초안:' }), ...d.blocks.map(blockNode)) : '');
-  // 본문+댓글 구조: 채널 스레드·DM 스레드는 본문 카드 + 댓글 레일, DM 메인 흐름은 댓글 레일만으로 그린다
-  const threadRoot = messages.find((m) => m.is_root);
-  const watchOfConv = state.watches.find((w) => w.key === key);
-  const isDmConv = tabOf(watchOfConv ?? {}) === 'dm' || watchOfConv?.root_ts == null;
-  const isThread = !!threadRoot;
-  const showRail = isThread || isDmConv;
-  let plainItems = null;
-  let rootCard = null;
-  let railNodes = null;
-  let replyTotal = 0;
-  if (isThread) {
-    const replies = messages.filter((m) => !m.is_root);
-    replyTotal = threadRoot.reply_count ?? replies.length;
-    rootCard = el('div', { className: 'thread-root' },
-      el('div', { className: 'who' },
-        el('b', { textContent: threadRoot.user === conv.me ? '나' : threadRoot.name }),
-        badge('strong', '본문'),
-        `${sentTs.has(threadRoot.ts) ? '눈치가 보냄 · ' : ''}${time(threadRoot.ts)}`),
-      el('div', { className: 'text md' }, ...threadRoot.blocks.map(blockNode)),
-      reactionRow(key, threadRoot));
-    // 초안은 basis_ts(그 초안이 본 마지막 메시지) 바로 뒤에 앵커링한다
-    const ordered = replies.map((m) => ({ basis: Number(m.ts), node: msgNode(key, m, conv.me, sentTs, isTrigger(m, conv.me)) }));
-    const sortedDrafts = [...drafts].sort((a, b) => Number(a.basis_ts) - Number(b.basis_ts) || a.created_at - b.created_at);
-    for (const d of sortedDrafts) {
-      const basis = Number(d.basis_ts);
-      const afterCount = replies.filter((m) => Number(m.ts) > basis).length;
-      const open = OPEN.includes(d.status);
-      const at = ordered.findIndex((e) => e.basis > basis);
-      const insertAt = at === -1 ? ordered.length : at;
-      const nodes = open
-        ? [el('div', { className: `basis-line ${afterCount ? 'stale' : ''}`, textContent: `초안이 이 메시지까지 보고 쓰였습니다${afterCount ? ` · 이후 새 댓글 ${afterCount}개` : ''}` }), draftNode(d)]
-        : [draftNode(d)];
-      ordered.splice(insertAt, 0, ...nodes.map((node) => ({ basis, node })));
-    }
-    railNodes = ordered.map((e) => e.node);
-  } else if (showRail) {
-    // DM 메인 흐름: 본문 카드 없이 모든 메시지를 댓글 레일에 순서대로 (초안은 시간순으로 끼운다)
-    const dmItems = [
-      ...messages.map((m) => ({ t: Number(m.ts) * 1000, node: msgNode(key, m, conv.me, sentTs, isTrigger(m, conv.me)) })),
-      ...drafts.map((d) => ({ t: d.created_at, node: draftNode(d) })),
-    ].sort((a, b) => a.t - b.t);
-    railNodes = dmItems.map((i) => i.node);
-  } else {
-    plainItems = [
-      ...messages.map((m) => ({ t: Number(m.ts) * 1000, node: msgNode(key, m, conv.me, sentTs) })),
-      ...drafts.map((d) => ({ t: d.created_at, node: draftNode(d) })),
-    ].sort((a, b) => a.t - b.t);
-  }
+  const nodes = timelineNodes(key, messages, drafts, conv.me);
   // 다시 그릴 때 스크롤 위치 유지: 맨 아래를 보고 있었으면 새 메시지를 따라가고, 위를 읽고 있었으면 그대로
   const prevTl = document.querySelector('#detail .timeline');
-  const prevSide = document.querySelector('#detail .side');
-  // 다시 그려도 쓰던 답장(내용·커서·포커스)은 그대로
+  // 다시 그려도 커서와 포커스는 그대로 (쓰던 내용은 typing에 있다)
   const prevBox = document.querySelector('#detail .composer textarea');
-  if (prevBox && $('detail').dataset.key) typing[$('detail').dataset.key] = prevBox.value;
   const hadFocus = prevBox && document.activeElement === prevBox ? [prevBox.selectionStart, prevBox.selectionEnd] : null;
   const sameConv = $('detail').dataset.key === selected;
   const atBottom = !prevTl || prevTl.scrollHeight - prevTl.scrollTop - prevTl.clientHeight < 40;
   // 화면에서 떼어 낸 요소의 scrollTop은 0이라서 바꾸기 전에 읽어 둔다
   const prevTop = prevTl?.scrollTop ?? 0;
-  const prevSideTop = prevSide?.scrollTop ?? 0;
   const more = before === null ? (older.before === null ? el('div', { className: 'hint older', textContent: '대화의 처음입니다' }) : '')
     : el('button', { className: 'btn older', textContent: older.loading ? '불러오는 중…' : '이전 대화 더 보기', disabled: older.loading, onclick: () => loadOlder(key, before) });
-  const tl = showRail
-    ? el('div', { className: 'timeline' },
-        ...(isThread ? [rootCard, el('div', { className: 'thread-replies-label', textContent: `💬 스레드 댓글 ${replyTotal}개` })]
-          : [el('div', { className: 'thread-replies-label', textContent: '💬 메인 메시지' })]),
-        el('div', { className: 'thread-rail' }, more, ...railNodes))
-    : el('div', { className: 'timeline' }, more, ...plainItems.map((i) => i.node));
+  const tl = el('div', { className: 'timeline' }, ...nodes.root, more, ...nodes.items);
   tl.onscroll = () => { if (tl.scrollTop < 40 && before) loadOlder(key, before); };
-  const side = el('div', { className: 'side' }, summaryCard(selected, conv.summary));
-  $('detail').className = '';
-  $('detail').dataset.key = selected;
-  const divider = el('div', { className: 'divider', title: '드래그해서 폭 조절 · 더블클릭하면 기본값' });
-  const box = composer(selected);
-  const card = el('div', { className: 'card tl-card' }, tl, box);
-  acceptDrops(card, selected);
-  // 떠 있는 창은 요약 패널 없이 대화 카드만
-  $('detail').replaceChildren(FLOAT ? el('div', { className: 'detail-body' }, card) : el('div', { className: 'detail-body' }, card, divider, side));
+  renderSummary(key, conv.summary);
+  $('detail').className = 'card tl-card';
+  $('detail').dataset.key = key;
+  const box = composer(key, conv.messages);
+  acceptDrops($('detail'), key);
+  $('detail').replaceChildren(tl, box);
   if (sameConv && hadFocus) { const ta = box.querySelector('textarea'); ta.focus(); ta.setSelectionRange(...hadFocus); }
-  if (!FLOAT) makeResizer(divider, '--sum-w', 340, 260, (x) => divider.parentElement.getBoundingClientRect().right - x - 6, () => divider.parentElement.clientWidth - 320);
   tl.scrollTop = keepFromBottom !== null ? tl.scrollHeight - keepFromBottom : sameConv && !atBottom ? prevTop : tl.scrollHeight;
   keepFromBottom = null;
-  if (sameConv && prevSide) side.scrollTop = prevSideTop;
 }
 
 // 위로 스크롤하거나 버튼을 누르면 before 이전 한 페이지를 Slack에서 더 불러와 위에 붙인다

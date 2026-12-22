@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WebClient } from '@slack/web-api';
 import { createEngine } from './engine.js';
@@ -772,4 +772,78 @@ test('시작할 때 본문 첫 줄이 없는 예전 스레드를 채운다', asy
   });
   await flush();
   assert.equal(store.getWatch('C1:1.0')?.root_line, '배포 안내');
+});
+
+// 자동 전송이 예약된 초안 하나를 만든 엔진. gate.wait는 대화 읽기를, gate.post는 전송을 그때까지 붙잡아 둔다
+async function scheduledDraft(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const store = openStore(':memory:');
+  const posted: string[] = [];
+  const gate: { wait?: Promise<void>; post?: Promise<void> } = {};
+  const client = {
+    search: { messages: async () => ({ messages: { matches: [] } }) },
+    chat: { postMessage: async (a: { text: string }) => { await gate.post; posted.push(a.text); return { ts: '1700000001.000100' }; } },
+  } as unknown as WebClient;
+  const engine = createEngine({
+    client, myUserId: 'UME', store,
+    readConversation: { read: async () => { await gate.wait; return [said('1700000000.000100', 'UA')]; }, nameOf: async (u: string) => u },
+    persona: { styleGuide: 'S', relationships: [], pairs: [] },
+    notify: () => {}, onChange: () => {},
+    draft: async (): Promise<AgentResult<DraftResult>> => ({
+      output: { needs_my_reply: true, category: '인사/잡담', risk: 5, needs_facts_i_dont_know: false, confidence: 0.95, reply: 'AI 원문', reason: 'r', topic: 't' }, costUsd: 0, usage,
+    }),
+  });
+  store.setSetting('sendMode', 'auto');
+  store.setSetting('autoTargets', 'dm,group_dm,channel');
+  await engine.handleEvent({ type: 'message', channel: 'D1', channel_type: 'im', user: 'UA', text: '안녕하세요', ts: '1700000000.000100' });
+  t.mock.timers.tick(10_000);
+  await flush();
+  const d = store.listDraftsByKey('D1:dm').at(-1)!;
+  assert.equal(d.status, 'scheduled');
+  const status = () => store.getDraft(d.id)!.status;
+  return { store, engine, posted, gate, id: d.id, status, fire: () => t.mock.timers.tick(3_600_000) };
+}
+
+test('예약된 초안을 고치기 시작하면(hold) 승인 대기로 바뀌고 자동으로 나가지 않는다', async (t) => {
+  const s = await scheduledDraft(t);
+  s.engine.hold(s.id);
+  assert.equal(s.status(), 'pending');
+  assert.equal(s.engine.timers().send[s.id], undefined);
+  s.fire();
+  await flush();
+  assert.deepEqual(s.posted, []);
+});
+
+test('자동 전송이 대화를 다시 읽는 사이에 hold해도 나가지 않는다', async (t) => {
+  const s = await scheduledDraft(t);
+  let open = () => {};
+  s.gate.wait = new Promise((r) => (open = r));
+  s.fire();
+  s.engine.hold(s.id);
+  open();
+  await flush();
+  assert.deepEqual(s.posted, []);
+  assert.equal(s.status(), 'pending');
+});
+
+for (const how of ['send', 'reply'] as const) {
+  test(`직접 보내는(${how}) 중에 예약 시각이 돼도 한 번만 나간다`, async (t) => {
+    const s = await scheduledDraft(t);
+    let open = () => {};
+    s.gate.post = new Promise((r) => (open = r));
+    const sending = how === 'send' ? s.engine.send(s.id, '고친 글') : s.engine.reply('D1:dm', '고친 글');
+    s.fire();
+    await flush();
+    open();
+    await sending;
+    await flush();
+    assert.deepEqual(s.posted, ['고친 글']);
+  });
+}
+
+test('hold는 예약된 초안만 바꾼다: 이미 처리한 초안은 그대로', async (t) => {
+  const s = await scheduledDraft(t);
+  s.engine.ignore(s.id);
+  s.engine.hold(s.id);
+  assert.equal(s.status(), 'ignored');
 });

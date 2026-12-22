@@ -57,6 +57,12 @@ const shortTime = (ts) => {
   const d = new Date(Number(ts) * 1000);
   return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'numeric', day: 'numeric' });
 };
+const clock = (ts) => new Date(Number(ts) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dayText = (ts) => new Date(Number(ts) * 1000).toLocaleDateString([], { month: 'long', day: 'numeric', weekday: 'short' });
+// 펼침 칸. 화면을 다시 그려도 펼친 상태가 남게 id로 기억한다
+const opened = new Set();
+const fold = (id, className, head, ...body) => el('details', { className, open: opened.has(id), ontoggle: (e) => (e.currentTarget.open ? opened.add(id) : opened.delete(id)) },
+  el('summary', {}, ...head), ...body);
 const fullTime = (ts) => new Date(Number(ts) * 1000).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 

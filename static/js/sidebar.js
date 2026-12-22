@@ -1,7 +1,7 @@
 // 이름 고정: 우클릭 메뉴 → 행 안에서 바로 입력. Enter 저장(비우면 해제), Esc·바깥 클릭 취소
 let renaming = null;
 // 사이드바 탭: 1:1 DM(채널 ID D…)과 그룹 DM은 DM, 나머지는 채널. 이름이 아직 없는 대화는 채널에 둔다
-const TABS = { channel: '채널', dm: 'DM' };
+const TABS = { channel: '채널', dm: 'DM', inbox: '처리 필요' };
 const tabOf = (w) => (w?.channel?.startsWith('D') || w?.channel_name === '그룹 DM' ? 'dm' : 'channel');
 let watchTab = 'channel';
 try { if (localStorage.getItem('watchTab') === 'dm') watchTab = 'dm'; } catch {}
@@ -15,11 +15,22 @@ let selectedChannel = null;
 try { selectedChannel = localStorage.getItem('selectedChannel'); } catch {}
 function renderWatches() {
   $('watchTabs').replaceChildren(...Object.entries(TABS).map(([tab, label]) => {
+    if (tab === 'inbox') {
+      const n = state.openDrafts.length;
+      return el('button', { type: 'button', className: tab === watchTab ? 'on' : '', title: '승인하거나 직접 봐야 하는 초안', onclick: () => setWatchTab(tab) },
+        label, n ? badge('count strong', n) : '');
+    }
     const list = state.watches.filter((w) => tabOf(w) === tab);
     const due = list.filter((w) => w.unread).length;
     return el('button', { type: 'button', className: tab === watchTab ? 'on' : '', title: `대화 ${list.length}개${due ? ` · 안 읽음 ${due}개` : ''}`, onclick: () => setWatchTab(tab) },
       label, unreadBadge(due));
   }));
+  if (watchTab === 'inbox') {
+    $('channelList').replaceChildren();
+    $('bodyHead').textContent = '승인하거나 직접 봐야 하는 초안';
+    $('watches').replaceChildren(...(state.openDrafts.length ? state.openDrafts.map(inboxRow) : [el('div', { className: 'empty', textContent: '처리할 초안이 없습니다 🎉' })]));
+    return;
+  }
   const inTab = state.watches.filter((w) => tabOf(w) === watchTab);
   // 채널·DM 공통 2단: 위쪽은 채널/DM 대상 목록, 아래쪽은 선택한 대상의 본문 목록이다
   const groups = [];

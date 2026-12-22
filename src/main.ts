@@ -257,6 +257,7 @@ async function boot() {
   ipcMain.handle('summary:runStale', () => ready().summarizeStale());
   ipcMain.handle('work:clockIn', () => ready().clockIn());
   ipcMain.handle('link:add', (_ev, url: string) => ready().addLink(url));
+  ipcMain.handle('draft:hold', (_ev, id: number) => ready().hold(id));
   ipcMain.handle('draft:send', (_ev, id: number, text: string) => ready().send(id, text));
   ipcMain.handle('message:reply', async (_ev, key: string, text: string, files: Attachment[] = []) => {
     const e = ready();

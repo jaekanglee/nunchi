@@ -7,32 +7,23 @@ const titleOf = (key) => { const w = state.watches.find((x) => x.key === key); r
 
 const statusBadge = (d) => badge(d.status === 'escalated' ? 'danger' : 'action', STATUS[d.status]);
 const sendTimer = (d) => (d.status === 'scheduled' && state.timers?.send[d.id] ? timerBadge(state.timers.send[d.id], '자동 전송까지', '전송 중…') : '');
-function draftCard(d) {
-  const box = el('div', { className: `draft ${d.status === 'escalated' ? 'escalated' : ''}` });
-  box.append(el('div', { className: 'meta' },
+const openDraftOf = (key) => state.openDrafts.find((d) => d.key === key);
+// 입력칸 위에 붙는 초안 정보. 한 줄로 두고, 펼치면 왜 이렇게 판단했는지와 코드 근거가 나온다
+// newer: 초안을 쓴 뒤에 온 메시지 수
+function draftBar(d, newer) {
+  return fold(`draft:${d.id}`, `draft-bar ${d.status === 'escalated' ? 'escalated' : ''}`, [
     statusBadge(d),
     sendTimer(d),
-    badge('neutral', d.category),
-    badge(d.risk >= Number(state.settings.escalateRisk) ? 'danger' : 'neutral', `위험 ${d.risk}`),
-    badge('neutral', `확신 ${Math.round(d.confidence * 100)}%`),
-    el('span', { textContent: d.reason })));
-  // 자동 모드인데 왜 대기 중인지
-  if (d.hold_reason) box.append(el('div', { className: 'hold' }, el('b', { textContent: d.status === 'escalated' ? '직접 확인 이유' : '자동 전송 안 함' }), d.hold_reason));
-  if (d.code_facts) box.append(codeEvidence(d));
-  const ta = el('textarea', { value: d.draft_text });
-  const send = el('button', { className: 'btn primary', textContent: '보내기', onclick: () => act(send, '보내는 중…', () => api.sendDraft(d.id, ta.value)) });
-  const ignore = el('button', { className: 'btn ghost', textContent: '무시', onclick: () => act(ignore, '처리 중…', () => api.ignoreDraft(d.id)) });
-  // 설정한 프로젝트 폴더의 코드를 읽고 다시 쓴다. 다시 쓰는 동안은 로딩으로 보인다
-  const recode = isBusy('drafting', d.key)
-    ? loadingButton('초안 쓰는 중…', 'btn ghost')
-    : el('button', { className: 'btn ghost', textContent: '🔎 코드 보고 다시 쓰기', title: 'AI 설정의 내 프로젝트 폴더에서 코드를 읽고 초안을 다시 씁니다 (1~3분)' });
-  recode.style.marginRight = 'auto';
-  recode.onclick = () => act(recode, '코드 읽는 중… (1~3분)', async () => {
-    await api.requestDraft(d.key, '', true);
-    toast('코드를 보고 초안을 다시 썼습니다');
-  });
-  box.append(ta, el('div', { className: 'actions' }, recode, ignore, send));
-  return box;
+    newer ? badge('warning', `초안 뒤 새 메시지 ${newer}개`, '이 초안은 새 메시지를 보기 전에 쓰였습니다') : '',
+    el('span', { className: 'why', textContent: d.hold_reason ?? d.reason })],
+    el('div', { className: 'meta' },
+      badge('neutral', d.category),
+      badge(d.risk >= Number(state.settings.escalateRisk) ? 'danger' : 'neutral', `위험 ${d.risk}`),
+      badge('neutral', `확신 ${Math.round(d.confidence * 100)}%`),
+      el('span', { textContent: d.reason })),
+    // 자동 모드인데 왜 대기 중인지
+    d.hold_reason ? el('div', { className: 'hold' }, el('b', { textContent: d.status === 'escalated' ? '직접 확인 이유' : '자동 전송 안 함' }), d.hold_reason) : '',
+    d.code_facts ? codeEvidence(d) : '');
 }
 
 // 초안에 들어간 코드 확인 결과. 보내기 전에 근거(파일:줄)와 기준 브랜치를 볼 수 있게 접어 둔다
@@ -42,8 +33,7 @@ function codeEvidence(d) {
   const cited = heads.filter((h) => facts.some((f) => f.folder === h.dir));
   const where = cited.map((h) => `${base(h.dir)} ${h.branch ?? '(분리된 HEAD)'}@${h.commit?.slice(0, 7) ?? '?'}`).join(', ');
   const bad = facts.filter((f) => !f.verified).length;
-  return el('details', { className: 'codeev' },
-    el('summary', { textContent: `코드 근거 ${facts.length}개${bad ? ` · 확인 안 됨 ${bad}` : ''}${where ? ` · ${where}` : ''}` }),
+  return fold(`code:${d.id}`, 'codeev', [`코드 근거 ${facts.length}개${bad ? ` · 확인 안 됨 ${bad}` : ''}${where ? ` · ${where}` : ''}`],
     el('ul', {}, ...facts.map((f) => el('li', {}, f.claim, f.verified ? ' ✓' : el('span', { className: 'no', textContent: ' ? 근거 확인 안 됨' }),
       ...f.evidence.map((e) => el('span', { className: 'ev', textContent: `${base(f.folder)}/${e.path}:${e.start === e.end ? e.start : `${e.start}-${e.end}`}` }))))),
     unknowns.length ? el('div', { style: 'margin-top:var(--space-8)' }, el('b', { textContent: '확인 못 한 것: ' }), unknowns.join(' · ')) : '');
@@ -71,15 +61,10 @@ function tick(timers = document.querySelectorAll('.timer[data-due]')) {
 }
 setInterval(() => tick(), 1000);
 
+// 처리 필요 탭의 한 줄. 여기서는 보내지 않고, 눌러서 대화를 보고 보낸다
 function inboxRow(d) {
-  const send = el('button', { className: 'btn primary', textContent: '보내기', title: '초안 그대로 보내기',
-    onclick: (e) => { e.stopPropagation(); act(send, '보내는 중…', () => api.sendDraft(d.id, d.draft_text)); } });
-  const ignore = el('button', { className: 'btn ghost', textContent: '무시',
-    onclick: (e) => { e.stopPropagation(); act(ignore, '처리 중…', () => api.ignoreDraft(d.id)); } });
-  return el('div', { className: `item irow ${d.status === 'escalated' ? 'escalated' : ''} ${d.key === selected ? 'selected' : ''}`, title: '눌러서 대화 열기 · 초안 수정', onclick: () => select(d.key) },
-    statusBadge(d),
-    sendTimer(d),
-    el('span', { className: 't', textContent: titleOf(d.key) }),
-    el('span', { className: 'p', textContent: d.draft_text }),
-    ignore, send);
+  return el('div', { className: `item watch new ${d.key === selected ? 'selected' : ''}`, onclick: () => select(d.key) },
+    el('div', { className: 'top' }, el('div', { className: 'name', textContent: titleOf(d.key) }), el('span', { className: 'when', textContent: shortTime(d.basis_ts) })),
+    el('div', { className: 'last', textContent: d.draft_text || d.reason }),
+    el('div', { className: 'info' }, statusBadge(d), sendTimer(d), el('span', { textContent: state.watches.find((w) => w.key === d.key)?.channel_name ?? '' })));
 }

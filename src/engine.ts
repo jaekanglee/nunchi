@@ -379,6 +379,14 @@ export function createEngine(deps: EngineDeps) {
     deps.onChange();
   }
 
+  // 자동 전송 예약을 풀고 승인 대기로 돌린다. 내가 고치거나 직접 보내는 동안 원문이 따로 나가지 않게 한다
+  function hold(id: number) {
+    if (store.getDraft(id)?.status !== 'scheduled') return;
+    sendDue.delete(id);
+    store.setDraftStatus(id, 'pending');
+    deps.onChange();
+  }
+
   // 자동 전송 직전: 그 사이 새 메시지가 왔으면 버린다 (design.md §6)
   async function sendIfFresh(id: number) {
     const d = store.getDraft(id);
@@ -395,6 +403,7 @@ export function createEngine(deps: EngineDeps) {
       deps.onChange();
       return;
     }
+    if (store.getDraft(id)?.status !== 'scheduled') return; // 대화를 읽는 사이 내가 고치거나 처리했다
     await post(id, d.draft_text);
   }
 
@@ -593,12 +602,17 @@ export function createEngine(deps: EngineDeps) {
     },
     read,
     remember,
-    send: post,
+    hold,
+    send(id: number, text: string) {
+      hold(id);
+      return post(id, text);
+    },
     // 초안 없이 내가 직접 쓴 답장(파일 첨부 가능). 보내면 열린 초안은 무효
     async reply(key: string, text: string, files: { filename: string; data: Uint8Array }[] = []) {
       const w = store.getWatch(key);
       if (!w) throw new Error('감시 중인 대화가 아닙니다');
       if (!text.trim() && !files.length) throw new Error('보낼 내용이 없습니다');
+      for (const d of store.listOpenDrafts()) if (d.key === key) hold(d.id);
       if (files.length) {
         await client.filesUploadV2({
           channel_id: w.channel,

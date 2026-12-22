@@ -18,7 +18,7 @@ function makeResizer(handle, cssVar, fallback, min, widthAt, maxFn) {
   };
   handle.ondblclick = () => { applySize(cssVar, fallback); localStorage.removeItem(`size${cssVar}`); };
 }
-for (const v of ['--side-w', '--sum-w']) if (savedSize(v)) applySize(v, savedSize(v));
+if (savedSize('--side-w')) applySize('--side-w', savedSize('--side-w'));
 
 // ---- 공통 로딩 ----
 // 진행 중인 작업이 하나라도 있으면 상단 진행 바를 보인다

@@ -1,59 +1,36 @@
-// 요약 뒤에 새 메시지가 왔으면 지난 판단이라 흐리게
-function waitingBadge(sum, outdated) {
-  const text = `내 답 대기${sum.waiting_reason ? ` · ${sum.waiting_reason}` : ''}${outdated ? ' (요약 시점)' : ''}`;
-  return badge(outdated ? 'neutral' : 'alert', text, outdated ? '요약 이후 새 메시지가 있습니다. 다시 요약하면 최신 상태로 바뀝니다' : '');
-}
-
-// "내 답 대기"면 할 일과 바로 할 수 있는 버튼을 보여준다
-function nextStep(key, sum, outdated, resummarize) {
-  const box = el('div', { className: 'todo-now' }, el('div', { className: 'hint', textContent: '👉 지금 내가 할 일' }));
-  if (outdated) {
-    box.append(el('div', { className: 'what', textContent: '요약 이후 새 메시지가 있어 지금도 내 차례인지 모릅니다. 다시 요약해서 확인하세요.' }),
-      el('div', { className: 'row' }, resummarize('btn primary')));
-    return box;
-  }
-  const msg = el('span', { className: 'hint' });
-  const make = isBusy('drafting', key)
-    ? loadingButton('초안 쓰는 중… (20~40초)', 'btn primary')
-    : el('button', { className: 'btn primary', textContent: '✍️ 내 말투로 답장 초안 만들기' });
-  make.onclick = () => act(make, '초안 쓰는 중… (20~40초)', async () => {
-    await api.requestDraft(key, sum.next_action || sum.waiting_reason || '');
-    toast('초안을 만들었습니다. "처리 필요"에서 확인 후 보내세요');
-  });
-  box.append(el('div', { className: 'what', textContent: sum.next_action || sum.waiting_reason || '상대가 내 답을 기다리고 있습니다.' }),
-    el('div', { className: 'row' }, make, el('button', { className: 'btn', textContent: 'Slack에서 열기', onclick: () => api.openSlack(key) }), msg));
-  return box;
-}
-
-function summaryCard(key, sum) {
-  // 요약 버튼. 요약 중이면 어느 버튼이든 로딩으로 보인다
-  const summarizeButton = (cls = 'btn') => {
-    if (isBusy('summarizing', key)) return loadingButton('요약 중… (20~40초)', cls);
-    const b = el('button', { className: cls, textContent: sum ? '다시 요약' : '✦ 요약하기' });
-    b.onclick = () => act(b, '요약 중… (20~40초)', () => api.summarize(key));
-    return b;
-  };
-  const btn = summarizeButton();
-  if (!sum) return el('div', { className: 'card summary' }, el('div', { className: 'foot' }, el('span', { className: 'hint', textContent: '아직 요약하지 않았습니다' }), btn));
-  const w = state.watches.find((x) => x.key === key);
-  return el('div', { className: 'card summary' },
-    el('div', { className: 'head' }, badge(...SUMMARY[w?.summary_state ?? 'fresh']),
-      el('b', {}, ...sum.headline_parts.map(partNode)), sum.waiting_on_me ? waitingBadge(sum, w?.summary_state === 'outdated') : ''),
-    sum.waiting_on_me ? nextStep(key, sum, w?.summary_state === 'outdated', summarizeButton) : '',
-    el('ul', {}, ...sum.point_parts.map((p) => el('li', {}, ...p.map(partNode)))),
-    sum.my_todos.length ? el('div', { className: 'todos' }, el('b', { textContent: '내 할 일' }), el('ul', {}, ...sum.todo_parts.map((t) => el('li', {}, ...t.map(partNode))))) : '',
-    el('div', { className: 'foot' }, el('span', { className: 'hint', textContent: `${time(sum.basis_ts)} 메시지까지 요약` }), btn));
+// 요약이 말한 다음 할 일. 초안을 요청할 때 함께 넘긴다. 요약 뒤 새 메시지가 왔으면 지난 판단이라 쓰지 않는다
+const draftHint = (key) => {
+  const sum = convCache.key === key ? convCache.conv?.summary : null;
+  return sum?.waiting_on_me && state.watches.find((w) => w.key === key)?.summary_state === 'fresh' ? sum.next_action || sum.waiting_reason || '' : '';
+};
+// 제목 아래 요약 한 줄. 펼치면 할 일과 요점이 나온다
+function renderSummary(key, sum) {
+  const outdated = state.watches.find((w) => w.key === key)?.summary_state === 'outdated';
+  const run = isBusy('summarizing', key) ? loadingButton('요약 중…')
+    : el('button', { className: 'btn', textContent: sum ? '다시 요약' : '요약하기', title: '20~40초 걸립니다', onclick: (e) => act(e.currentTarget, '요약 중…', () => api.summarize(key)) });
+  $('summarize').replaceChildren(run);
+  if (!sum) return $('detailSummary').replaceChildren();
+  const list = (title, items) => (items.length ? el('div', {}, el('b', { textContent: title }), el('ul', {}, ...items.map((p) => el('li', {}, ...p.map(partNode))))) : '');
+  $('detailSummary').replaceChildren(fold('summary', 'summary', [
+    outdated ? badge('warning', '요약 지남', '요약 뒤 새 메시지가 왔습니다') : sum.waiting_on_me ? badge('danger', '내 답 대기', sum.waiting_reason ?? '') : '',
+    el('span', { className: 'headline' }, ...sum.headline_parts.map(partNode))],
+    el('div', { className: 'body' },
+      sum.waiting_on_me && sum.next_action ? el('div', {}, el('b', { textContent: outdated ? '다음 할 일 (요약 시점)' : '다음 할 일' }), el('p', { textContent: sum.next_action })) : '',
+      list('요점', sum.point_parts),
+      list('내 할 일', sum.todo_parts),
+      el('div', { className: 'hint', textContent: `${fullTime(sum.basis_ts)} 메시지까지 요약` }))));
 }
 
 // 대화별 모델·effort: "기본값"이면 null로 저장해서 전역 설정을 따른다
 function renderDetailLlm() {
   const w = state.watches.find((x) => x.key === selected);
-  if (!w) return $('detailLlm').replaceChildren();
+  if (!w) return (renderMore(), $('detailLlm').replaceChildren());
   const model = el('select'), effort = el('select');
   options(model, ['', ...state.models], { '': `기본 (${modelLabel(state.settings.model)})`, ...modelLabels() }, w.model ?? '');
   options(effort, ['', ...state.efforts], { '': '기본' }, w.effort ?? '');
   const save = () => api.setWatchLlm(w.key, model.value || null, effort.value || null);
   model.onchange = save; effort.onchange = save;
+  renderMore();
   $('detailLlm').replaceChildren(el('label', { className: 'ctl' }, '이 대화 모델', model), el('label', { className: 'ctl' }, 'effort', effort));
 }
 
@@ -82,12 +59,33 @@ function renderDetailNotes() {
   $('detailNotes').replaceChildren(...rows);
 }
 
+// 모델·코멘트는 가끔 바꾸는 설정이라 ⋯ 안에 둔다. 코멘트가 있으면 버튼에 표시한다
+function renderMore() {
+  const w = state.watches.find((x) => x.key === selected);
+  $('detailTools').hidden = !w;
+  const noted = w && (w.note || (w.root_ts !== null && state.channelNotes?.[w.channel]));
+  $('moreToggle').textContent = noted ? '코멘트 있음 ⋯' : '⋯';
+}
+function showMore(on) {
+  $('detailMore').hidden = !on;
+  $('moreToggle').setAttribute('aria-expanded', on);
+}
+$('moreToggle').onclick = () => showMore($('detailMore').hidden);
+$('openInSlack').onclick = () => api.openSlack(selected);
+
 function select(key) {
+  // 새 대화를 읽는 동안 앞 대화의 입력칸이 남아 있으면 엉뚱한 곳에 보낼 수 있어 비운다
+  if (key !== selected) {
+    showMore(false);
+    $('detailSummary').replaceChildren();
+    $('summarize').replaceChildren();
+    $('detail').className = 'card empty';
+    $('detail').replaceChildren('불러오는 중…');
+  }
   selected = key;
   const w = state.watches.find((x) => x.key === key);
-  if (w && tabOf(w) !== watchTab) watchTab = tabOf(w); // 다른 탭 대화를 열면 그 탭으로 (기억은 직접 고를 때만)
+  if (w && watchTab !== 'inbox' && tabOf(w) !== watchTab) watchTab = tabOf(w); // 다른 탭 대화를 열면 그 탭으로 (기억은 직접 고를 때만)
   renderWatches();
-  if (state.openDrafts.length) $('inbox').replaceChildren(...state.openDrafts.map(inboxRow));
   renderDetailLlm();
   $('detailNotes').replaceChildren(); // 다른 대화로 바꾸면 포커스와 상관없이 새로 그린다
   renderDetailNotes();
