@@ -31,17 +31,17 @@ function renderDetailLlm() {
   const save = () => api.setWatchLlm(w.key, model.value || null, effort.value || null);
   model.onchange = save; effort.onchange = save;
   renderMore();
-  $('detailLlm').replaceChildren(el('label', { className: 'ctl' }, '이 대화 모델', model), el('label', { className: 'ctl' }, 'effort', effort));
+  $('detailLlm').replaceChildren(el('label', { className: 'ctl' }, '모델', model), el('label', { className: 'ctl' }, 'effort', effort));
 }
 
 // 초안·요약에 함께 넣을 코멘트. 채널 코멘트는 그 채널의 모든 스레드에, 대화 코멘트는 이 대화에만 쓴다.
 // 입력 중에 화면을 다시 그리면 쓰던 글이 날아가서, 칸에 포커스가 있으면 그리지 않는다
 function renderDetailNotes() {
-  if ($('detailNotes').contains(document.activeElement)) return;
+  if (document.activeElement?.closest('#watchNote, #channelNote')) return;
   const w = state.watches.find((x) => x.key === selected);
-  if (!w) return $('detailNotes').replaceChildren();
-  const field = (label, value, placeholder, save) => {
-    const input = el('input', { value: value ?? '', placeholder, maxLength: 300 });
+  if (!w) return;
+  const field = (value, placeholder, save) => {
+    const input = el('input', { className: 'note-input', value: value ?? '', placeholder, title: '초안과 요약을 만들 때 AI가 함께 읽습니다', maxLength: 300 });
     const commit = async () => {
       if (input.value.trim() === (value ?? '')) return;
       try { await save(input.value.trim() || null); toast(input.value.trim() ? '코멘트를 저장했습니다. 다음 초안·요약부터 반영합니다' : '코멘트를 지웠습니다'); }
@@ -49,14 +49,14 @@ function renderDetailNotes() {
     };
     input.onchange = commit;
     input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) input.blur(); };
-    return el('label', { className: 'ctl' }, label, input);
+    return input;
   };
-  const rows = [];
-  if (w.root_ts !== null) {
-    rows.push(field(`채널 코멘트${w.channel_name ? ` (${w.channel_name})` : ''}`, state.channelNotes?.[w.channel], '이 채널의 모든 스레드 초안·요약에 넣을 한 줄', (v) => api.setChannelNote(w.channel, v)));
-  }
-  rows.push(field('이 대화 코멘트', w.note, '이 대화의 초안·요약에 넣을 한 줄 (예: 일정은 확답하지 말 것)', (v) => api.setWatchNote(w.key, v)));
-  $('detailNotes').replaceChildren(...rows);
+  $('watchNote').replaceChildren(field(w.note, '이 대화에 남길 코멘트 (예: 일정은 확답하지 말 것)', (v) => api.setWatchNote(w.key, v)));
+  // DM에는 채널 코멘트가 없다
+  $('channelScope').hidden = w.root_ts === null;
+  if (w.root_ts === null) return;
+  $('channelScopeTitle').textContent = `${w.channel_name ?? '이 채널'}의 모든 대화에 적용`;
+  $('channelNote').replaceChildren(field(state.channelNotes?.[w.channel], '채널 전체에 남길 코멘트 (예: 존댓말로 짧게)', (v) => api.setChannelNote(w.channel, v)));
 }
 
 // 모델·코멘트는 가끔 바꾸는 설정이라 ⋯ 안에 둔다. 코멘트가 있으면 버튼에 표시한다
@@ -87,7 +87,7 @@ function select(key) {
   if (w && watchTab !== 'inbox' && tabOf(w) !== watchTab) watchTab = tabOf(w); // 다른 탭 대화를 열면 그 탭으로 (기억은 직접 고를 때만)
   renderWatches();
   renderDetailLlm();
-  $('detailNotes').replaceChildren(); // 다른 대화로 바꾸면 포커스와 상관없이 새로 그린다
+  document.activeElement?.closest('#watchNote, #channelNote') && document.activeElement.blur(); // 다른 대화로 바꾸면 포커스와 상관없이 새로 그린다
   renderDetailNotes();
   renderDetail(true);
 }

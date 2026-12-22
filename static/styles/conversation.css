@@ -1,6 +1,7 @@
 /* 본문은 창 높이에 고정하고 대화만 스크롤한다 */
 .content { overflow: hidden; padding: var(--space-16) var(--space-20); min-height: 0; display: flex; flex-direction: column; gap: var(--space-12); }
-#detail { flex: 1; min-height: 0; }
+/* 창이 낮으면 펼친 요약부터 줄어 대화와 보내기 버튼 자리를 남긴다 */
+#detail { flex: 1; min-height: 320px; }
 .tl-card { display: flex; flex-direction: column; overflow: hidden; }
 /* 드래그로 크기 조절하는 경계. 폭 0인 칸 위에 잡기 쉬운 투명 띠를 얹는다 */
 .divider { position: relative; z-index: 5; cursor: col-resize; -webkit-app-region: no-drag; }
@@ -20,12 +21,14 @@ textarea { width: 100%; min-height: 64px; border: 1px solid var(--color-border-s
 .detail-head h2 { display: block; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #detailTools { display: flex; gap: var(--space-8); flex: none; }
 #detailTools[hidden], #detailMore[hidden] { display: none; }
-#detailMore { display: flex; flex-direction: column; gap: var(--space-8); }
+#detailMore section { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12) var(--space-16); }
+#detailMore section[hidden] { display: none; }
+#detailMore section + section { border-top: 1px solid var(--color-border); }
+#detailMore h3 { margin: 0; font-size: var(--text-sm); }
+.note-input { width: 100%; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); padding: var(--space-8) var(--space-12); background: var(--color-bg); }
 #detailMore .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-8); }
 #detailLlm { display: flex; flex-wrap: wrap; gap: var(--space-8); }
-#detailNotes { display: flex; flex-direction: column; gap: var(--space-8); }
-#detailNotes .ctl { padding-right: var(--space-4); }
-#detailNotes input { flex: 1; min-width: 0; border: 0; background: transparent; padding: var(--space-4) 0; color: var(--color-text); font: inherit; }
+#detailSummary { display: flex; flex-direction: column; min-height: 38px; }
 #detailSummary:empty { display: none; }
 
 /* 한 줄로 두고 펼치는 정보(요약, 초안 정보). 펼침 표시는 줄 끝에 */
@@ -115,3 +118,4 @@ details.codeev .no { color: var(--color-warning); }
 body.float .topbar, body.float .sidebar, body.float #sideDivider, body.float .detail-head, body.float #detailMore, body.float #detailSummary { display: none; }
 body.float .main { grid-template-columns: minmax(0, 1fr); }
 body.float .content { padding: var(--space-8); }
+body.float #detail { min-height: 0; }
